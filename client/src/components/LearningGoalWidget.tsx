@@ -61,7 +61,7 @@ export function LearningGoalWidget() {
 
   if (isLoading) {
     return (
-      <Card className="bg-card/80 backdrop-blur-sm border-border" data-testid="widget-learning-goals-loading">
+      <Card className="bg-card border-border" data-testid="widget-learning-goals-loading">
         <CardContent className="flex items-center justify-center py-6">
           <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
         </CardContent>
@@ -79,7 +79,7 @@ export function LearningGoalWidget() {
 
   return (
     <>
-      <Card className="bg-card/80 backdrop-blur-sm border-border" data-testid="widget-learning-goals">
+      <Card className="bg-card border-border" data-testid="widget-learning-goals">
         <CardHeader className="pb-2 pt-4 px-4">
           <div className="flex items-center justify-between">
             <CardTitle className="text-sm font-medium flex items-center gap-2">

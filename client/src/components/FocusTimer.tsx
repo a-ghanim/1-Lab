@@ -142,8 +142,7 @@ export function FocusTimer({ courseId, moduleId, onSessionEnd }: FocusTimerProps
     return (
       <motion.button
         onClick={() => setIsOpen(true)}
-        className="fixed bottom-6 right-6 p-4 rounded-full bg-accent text-accent-foreground shadow-lg hover:bg-accent/90 transition-colors z-50"
-        whileHover={{ scale: 1.05 }}
+        className="fixed bottom-6 right-6 lg:left-6 lg:right-auto p-4 bg-primary text-primary-foreground hover:opacity-90 transition-opacity z-50"
         whileTap={{ scale: 0.95 }}
         data-testid="button-open-focus-timer"
       >
@@ -158,7 +157,7 @@ export function FocusTimer({ courseId, moduleId, onSessionEnd }: FocusTimerProps
         initial={{ opacity: 0, y: 20, scale: 0.95 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 20, scale: 0.95 }}
-        className="fixed bottom-6 right-6 p-6 rounded-2xl bg-card border border-border/50 shadow-xl z-50 min-w-[280px]"
+        className="fixed bottom-6 right-6 lg:left-6 lg:right-auto p-6 bg-card border border-border z-50 min-w-[280px]"
       >
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
@@ -168,7 +167,7 @@ export function FocusTimer({ courseId, moduleId, onSessionEnd }: FocusTimerProps
           {!isRunning && (
             <button
               onClick={() => setIsOpen(false)}
-              className="p-1 rounded-lg hover:bg-muted transition-colors"
+              className="p-1 hover:bg-muted transition-colors"
               data-testid="button-close-focus-timer"
             >
               <X className="w-4 h-4 text-muted-foreground" />

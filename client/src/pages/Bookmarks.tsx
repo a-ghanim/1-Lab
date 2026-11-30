@@ -74,7 +74,7 @@ export default function Bookmarks() {
 
   return (
     <Layout>
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="page-narrow py-8 md:py-12">
         <div className="flex items-center gap-3 mb-8">
           <Bookmark className="w-6 h-6" strokeWidth={1.5} />
           <h1 className="text-2xl font-medium">Bookmarks</h1>
@@ -82,7 +82,7 @@ export default function Bookmarks() {
 
         {bookmarks.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-            <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center mb-4">
+            <div className="w-16 h-16 bg-muted flex items-center justify-center mb-4">
               <Bookmark className="w-8 h-8 text-muted-foreground" strokeWidth={1.5} />
             </div>
             <h2 className="text-lg font-medium mb-2">No bookmarks yet</h2>

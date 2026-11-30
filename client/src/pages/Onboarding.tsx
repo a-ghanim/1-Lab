@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
+import { Logo } from "@/components/Logo";
 import { motion, AnimatePresence } from "framer-motion";
 import { Atom, ArrowRight, ArrowLeft, Check, Sparkles, BookOpen, Eye, Headphones, Hand, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -109,22 +110,14 @@ export default function Onboarding() {
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
-      <div className="fixed inset-0 pointer-events-none">
-        <div className="absolute top-[-10%] right-[20%] w-[400px] h-[400px] bg-primary/5 rounded-full blur-[100px]" />
-        <div className="absolute bottom-[10%] left-[10%] w-[300px] h-[300px] bg-accent/5 rounded-full blur-[80px]" />
-      </div>
-
       <header className="relative z-10 flex items-center justify-between px-6 md:px-12 py-6">
-        <div className="flex items-center gap-3">
-          <div className="w-6 h-6 bg-primary" />
-          <span className="font-bold text-lg" style={{ fontFamily: "'Space Grotesk', sans-serif" }}>1Lab</span>
-        </div>
+        <Logo />
 
         <div className="flex items-center gap-2">
           {steps.map((_, idx) => (
             <div
               key={idx}
-              className={`w-8 h-1 rounded-full transition-colors ${
+              className={`w-8 h-1 transition-colors ${
                 idx <= step ? "bg-primary" : "bg-muted"
               }`}
             />
@@ -154,7 +147,7 @@ export default function Onboarding() {
                     <button
                       key={level.id}
                       onClick={() => setData(prev => ({ ...prev, level: level.id }))}
-                      className={`w-full p-6 rounded-2xl text-left transition-all ${
+                      className={`w-full p-6 text-left transition-all ${
                         data.level === level.id
                           ? "bg-primary/10 border-2 border-primary"
                           : "bg-card border border-border hover:border-border/80"
@@ -167,7 +160,7 @@ export default function Onboarding() {
                           <p className="text-sm text-muted-foreground">{level.description}</p>
                         </div>
                         {data.level === level.id && (
-                          <div className="w-6 h-6 rounded-full bg-primary flex items-center justify-center">
+                          <div className="w-6 h-6 bg-primary flex items-center justify-center">
                             <Check className="w-4 h-4 text-primary-foreground" />
                           </div>
                         )}
@@ -183,7 +176,7 @@ export default function Onboarding() {
                     <button
                       key={style.id}
                       onClick={() => setData(prev => ({ ...prev, learningStyle: style.id }))}
-                      className={`p-6 rounded-2xl text-left transition-all ${
+                      className={`p-6 text-left transition-all ${
                         data.learningStyle === style.id
                           ? "bg-primary/10 border-2 border-primary"
                           : "bg-card border border-border hover:border-border/80"
@@ -191,7 +184,7 @@ export default function Onboarding() {
                       data-testid={`button-style-${style.id}`}
                     >
                       <div className="space-y-3">
-                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                        <div className={`w-10 h-10 flex items-center justify-center ${
                           data.learningStyle === style.id ? "bg-primary/20" : "bg-muted"
                         }`}>
                           <style.icon className={`w-5 h-5 ${
@@ -214,7 +207,7 @@ export default function Onboarding() {
                     <button
                       key={goal}
                       onClick={() => toggleGoal(goal)}
-                      className={`px-5 py-3 rounded-xl text-sm font-medium transition-all ${
+                      className={`px-5 py-3 text-sm font-medium transition-all ${
                         data.goals.includes(goal)
                           ? "bg-primary text-primary-foreground"
                           : "bg-card border border-border hover:border-primary/50"
@@ -234,7 +227,7 @@ export default function Onboarding() {
                     <button
                       key={option.value}
                       onClick={() => setData(prev => ({ ...prev, weeklyHours: option.value }))}
-                      className={`p-6 rounded-2xl text-center transition-all ${
+                      className={`p-6 text-center transition-all ${
                         data.weeklyHours === option.value
                           ? "bg-primary/10 border-2 border-primary"
                           : "bg-card border border-border hover:border-border/80"

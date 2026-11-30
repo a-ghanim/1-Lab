@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Layout } from "@/components/Layout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Brain, CheckCircle, XCircle, BookOpen, ArrowRight, RotateCcw, Loader2 } from "lucide-react";
+import { Brain, Check, CheckCircle, X, BookOpen, ArrowRight, RotateCcw, Loader2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import type { Module, Course, Quiz, Progress } from "@shared/schema";
 
@@ -180,7 +180,7 @@ export default function DailyReview() {
 
   return (
     <Layout>
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
+      <div className="page-narrow py-8 md:py-12">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -222,7 +222,7 @@ export default function DailyReview() {
                             <ul className="space-y-2">
                               {keyPoints.map((point, idx) => (
                                 <li key={idx} className="flex items-start gap-2 text-sm">
-                                  <span className="w-1.5 h-1.5 bg-primary rounded-full mt-2 flex-shrink-0" />
+                                  <span className="w-1.5 h-1.5 bg-primary mt-2 flex-shrink-0" />
                                   <span className="text-muted-foreground">{point}</span>
                                 </li>
                               ))}
@@ -279,7 +279,7 @@ export default function DailyReview() {
                 ) : quizComplete ? (
                   <Card data-testid="card-quiz-complete">
                     <CardContent className="flex flex-col items-center justify-center py-12">
-                      <div className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center mb-4">
+                      <div className="w-20 h-20 border border-border flex items-center justify-center mb-4">
                         <CheckCircle className="w-10 h-10 text-primary" strokeWidth={1.5} />
                       </div>
                       <h3 className="text-xl font-medium mb-2">Quiz Complete!</h3>
@@ -310,7 +310,7 @@ export default function DailyReview() {
                         <span className="text-sm text-muted-foreground">
                           Question {currentQuestionIndex + 1} of {totalQuestions}
                         </span>
-                        <span className="text-xs bg-muted px-2 py-1 rounded">
+                        <span className="text-xs bg-muted px-2 py-1">
                           {currentQuestion.moduleTitle}
                         </span>
                       </div>
@@ -327,9 +327,9 @@ export default function DailyReview() {
                           
                           if (showResult) {
                             if (isCorrect) {
-                              optionClass = "border-2 border-green-500 bg-green-500/10";
+                              optionClass = "border-2 border-foreground";
                             } else if (isSelected && !isCorrect) {
-                              optionClass = "border-2 border-red-500 bg-red-500/10";
+                              optionClass = "border-2 border-destructive bg-destructive/5";
                             }
                           } else if (isSelected) {
                             optionClass = "border-2 border-primary bg-primary/5";
@@ -339,16 +339,20 @@ export default function DailyReview() {
                             <button
                               key={idx}
                               onClick={() => handleAnswerSelect(option)}
-                              className={`w-full p-4 text-left rounded-lg transition-all ${optionClass}`}
+                              className={`w-full p-4 text-left transition-all ${optionClass}`}
                               disabled={showResult}
                               data-testid={`button-option-${idx}`}
                             >
                               <div className="flex items-center gap-3">
                                 {showResult && isCorrect && (
-                                  <CheckCircle className="w-5 h-5 text-green-500 flex-shrink-0" />
+                                  <span className="w-5 h-5 bg-primary text-primary-foreground flex items-center justify-center flex-shrink-0">
+                                    <Check className="w-3.5 h-3.5" strokeWidth={2} />
+                                  </span>
                                 )}
                                 {showResult && isSelected && !isCorrect && (
-                                  <XCircle className="w-5 h-5 text-red-500 flex-shrink-0" />
+                                  <span className="w-5 h-5 border border-destructive text-destructive flex items-center justify-center flex-shrink-0">
+                                    <X className="w-3.5 h-3.5" strokeWidth={2} />
+                                  </span>
                                 )}
                                 <span>{option}</span>
                               </div>
@@ -363,7 +367,7 @@ export default function DailyReview() {
                             initial={{ opacity: 0, height: 0 }}
                             animate={{ opacity: 1, height: "auto" }}
                             exit={{ opacity: 0, height: 0 }}
-                            className="p-4 bg-muted rounded-lg"
+                            className="p-4 bg-muted"
                             data-testid="text-explanation"
                           >
                             <p className="text-sm font-medium mb-1">Explanation</p>

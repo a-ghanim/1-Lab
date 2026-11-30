@@ -11,7 +11,8 @@ import {
   BookOpen, 
   ChevronRight,
   RotateCcw,
-  Sparkles
+  Sparkles,
+  Loader2
 } from "lucide-react";
 import type { Flashcard, Course, Module } from "@shared/schema";
 
@@ -152,9 +153,9 @@ export default function Flashcards() {
               </span>
             </div>
 
-            <div className="w-full h-1 bg-muted rounded-full mb-8">
+            <div className="w-full h-1 bg-muted mb-8">
               <div
-                className="h-full bg-primary rounded-full transition-all duration-300"
+                className="h-full bg-primary transition-all duration-300"
                 style={{ width: `${progress}%` }}
               />
             </div>
@@ -218,7 +219,7 @@ export default function Flashcards() {
                 <div className="flex gap-2 justify-center flex-wrap">
                   <Button
                     onClick={() => handleRate(0)}
-                    className="bg-red-500 hover:bg-red-600 text-white border-red-600"
+                    variant="outline"
                     data-testid="button-rate-again"
                   >
                     <RotateCcw className="w-4 h-4 mr-1" />
@@ -226,21 +227,21 @@ export default function Flashcards() {
                   </Button>
                   <Button
                     onClick={() => handleRate(2)}
-                    className="bg-yellow-500 hover:bg-yellow-600 text-white border-yellow-600"
+                    variant="outline"
                     data-testid="button-rate-hard"
                   >
                     Hard
                   </Button>
                   <Button
                     onClick={() => handleRate(3)}
-                    className="bg-green-500 hover:bg-green-600 text-white border-green-600"
+                    variant="outline"
                     data-testid="button-rate-good"
                   >
                     Good
                   </Button>
                   <Button
                     onClick={() => handleRate(5)}
-                    className="bg-emerald-500 hover:bg-emerald-600 text-white border-emerald-600"
+                    variant="outline"
                     data-testid="button-rate-easy"
                   >
                     Easy
@@ -263,7 +264,7 @@ export default function Flashcards() {
   return (
     <Layout>
       <div className="min-h-screen py-8">
-        <div className="max-w-4xl mx-auto px-4">
+        <div className="page-narrow">
           <div className="flex items-center justify-between mb-6">
             <Button
               variant="ghost"
@@ -277,7 +278,7 @@ export default function Flashcards() {
 
           <div className="flex items-center justify-between mb-8">
             <div>
-              <h1 className="text-2xl font-bold" style={{ fontFamily: "'Space Grotesk', sans-serif" }}>
+              <h1 className="text-2xl font-semibold">
                 Flashcards
               </h1>
               <p className="text-muted-foreground text-sm">
@@ -318,7 +319,7 @@ export default function Flashcards() {
             <div data-testid="view-due">
               {dueLoading ? (
                 <div className="flex justify-center py-12">
-                  <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                  <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
                 </div>
               ) : dueFlashcards.length === 0 ? (
                 <Card className="text-center py-12" data-testid="empty-state-due">

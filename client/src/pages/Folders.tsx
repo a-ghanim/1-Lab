@@ -3,7 +3,6 @@ import { useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Layout } from "@/components/Layout";
-import { FluidBackground } from "@/components/FluidBackground";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -204,9 +203,8 @@ export default function Folders() {
   if (selectedFolder) {
     return (
       <Layout>
-        <FluidBackground />
         <div className="min-h-screen relative z-10">
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
+          <div className="page-shell py-8 md:py-12">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
@@ -260,7 +258,7 @@ export default function Folders() {
                   <p className="text-sm text-muted-foreground">Click to add courses</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
                   {folderCourses.map((course, idx) => (
                     <motion.div
                       key={course.id}
@@ -365,9 +363,8 @@ export default function Folders() {
 
   return (
     <Layout>
-      <FluidBackground />
       <div className="min-h-screen relative z-10">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
+        <div className="page-shell py-8 md:py-12">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -405,7 +402,7 @@ export default function Folders() {
                 <p className="text-sm text-muted-foreground">Click to create your first folder</p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
                 {folders.map((folder, idx) => (
                   <motion.div
                     key={folder.id}

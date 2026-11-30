@@ -72,9 +72,9 @@ export function CustomQuizList({ moduleId }: CustomQuizListProps) {
                 {(quiz.options as string[]).map((opt, idx) => (
                   <span
                     key={idx}
-                    className={`text-xs px-2 py-0.5 rounded ${
+                    className={`text-xs px-2 py-0.5 ${
                       opt === quiz.correctAnswer
-                        ? "bg-green-500/10 text-green-600 dark:text-green-400"
+                        ? "bg-primary text-primary-foreground"
                         : "bg-muted text-muted-foreground"
                     }`}
                   >

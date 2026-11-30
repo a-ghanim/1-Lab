@@ -86,7 +86,8 @@ app.use((req, res, next) => {
     {
       port,
       host: "0.0.0.0",
-      reusePort: true,
+      // SO_REUSEPORT via Node is Linux-only; macOS fails with ENOTSUP
+      reusePort: process.platform === "linux",
     },
     () => {
       log(`serving on port ${port}`);

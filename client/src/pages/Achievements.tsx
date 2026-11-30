@@ -95,10 +95,10 @@ export default function Achievements() {
 
   return (
     <Layout>
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="page-narrow py-8 md:py-12">
         <div className="flex items-center justify-between mb-8">
           <div className="flex items-center gap-3">
-            <Trophy className="w-6 h-6 text-yellow-500" strokeWidth={1.5} />
+            <Trophy className="w-6 h-6" strokeWidth={1.5} />
             <h1 className="text-2xl font-medium">Achievements</h1>
           </div>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -122,7 +122,7 @@ export default function Achievements() {
                 key={achievement.type}
                 className={`relative overflow-hidden transition-all ${
                   isUnlocked
-                    ? "bg-gradient-to-br from-yellow-50 to-amber-50 dark:from-yellow-950/20 dark:to-amber-950/20 border-yellow-200 dark:border-yellow-800"
+                    ? "bg-card border-foreground/30"
                     : "bg-muted/30 border-border opacity-60"
                 }`}
                 data-testid={`achievement-card-${achievement.type}`}
@@ -136,11 +136,11 @@ export default function Achievements() {
                       {achievement.icon}
                     </div>
                     {isUnlocked ? (
-                      <div className="flex items-center justify-center w-6 h-6 bg-green-500 rounded-full">
-                        <Check className="w-4 h-4 text-white" strokeWidth={2} />
+                      <div className="flex items-center justify-center w-6 h-6 bg-primary">
+                        <Check className="w-4 h-4 text-primary-foreground" strokeWidth={2} />
                       </div>
                     ) : (
-                      <div className="flex items-center justify-center w-6 h-6 bg-muted rounded-full">
+                      <div className="flex items-center justify-center w-6 h-6 border border-border">
                         <Lock className="w-3 h-3 text-muted-foreground" strokeWidth={2} />
                       </div>
                     )}
@@ -163,7 +163,7 @@ export default function Achievements() {
 
                   {isUnlocked && unlockedData?.unlockedAt && (
                     <div
-                      className="text-xs text-yellow-600 dark:text-yellow-400 font-medium"
+                      className="text-xs text-foreground font-medium tabular-nums"
                       data-testid={`achievement-date-${achievement.type}`}
                     >
                       Unlocked {formatDate(unlockedData.unlockedAt)}
@@ -182,7 +182,7 @@ export default function Achievements() {
         </div>
 
         {unlockedCount === 0 && (
-          <div className="mt-8 text-center py-8 border border-dashed border-border rounded-lg">
+          <div className="mt-8 text-center py-8 border border-dashed border-border">
             <Trophy className="w-12 h-12 mx-auto text-muted-foreground/50 mb-4" strokeWidth={1} />
             <h2 className="text-lg font-medium mb-2">Start Your Journey</h2>
             <p className="text-sm text-muted-foreground max-w-sm mx-auto">
@@ -192,7 +192,7 @@ export default function Achievements() {
         )}
 
         {unlockedCount > 0 && unlockedCount < totalCount && (
-          <div className="mt-8 text-center py-6 bg-muted/30 rounded-lg">
+          <div className="mt-8 text-center py-6 bg-muted/30">
             <p className="text-sm text-muted-foreground">
               You're making great progress! Keep learning to unlock more achievements.
             </p>
@@ -200,7 +200,7 @@ export default function Achievements() {
         )}
 
         {unlockedCount === totalCount && (
-          <div className="mt-8 text-center py-8 bg-gradient-to-r from-yellow-50 to-amber-50 dark:from-yellow-950/20 dark:to-amber-950/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
+          <div className="mt-8 text-center py-8 bg-card border border-foreground/30">
             <div className="text-4xl mb-3">🎉</div>
             <h2 className="text-lg font-medium mb-2">Congratulations!</h2>
             <p className="text-sm text-muted-foreground">
