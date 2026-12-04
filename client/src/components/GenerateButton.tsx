@@ -12,35 +12,11 @@ export function GenerateButton({ onClick, disabled, isGenerating }: GenerateButt
     <motion.button
       onClick={onClick}
       disabled={disabled}
-      whileHover={{ scale: disabled ? 1 : 1.02 }}
       whileTap={{ scale: disabled ? 1 : 0.98 }}
-      className="relative h-10 px-5 font-medium text-sm overflow-hidden disabled:opacity-50 disabled:cursor-not-allowed"
+      className="relative h-10 px-5 font-medium text-sm overflow-hidden hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
       data-testid="button-generate-course"
     >
       <div className="absolute inset-0 bg-foreground" />
-      
-      <motion.div
-        className="absolute inset-0"
-        style={{
-          background: "linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.1) 50%, transparent 100%)",
-        }}
-        animate={{
-          x: ["-100%", "200%"],
-        }}
-        transition={{
-          duration: 2,
-          repeat: Infinity,
-          ease: "linear",
-        }}
-      />
-
-      <motion.div
-        className="absolute inset-0 opacity-0"
-        style={{
-          background: "radial-gradient(circle at var(--mouse-x, 50%) var(--mouse-y, 50%), rgba(255,255,255,0.15) 0%, transparent 50%)",
-        }}
-        whileHover={{ opacity: 1 }}
-      />
 
       <span className="relative z-10 flex items-center gap-2 text-background">
         {isGenerating ? (

@@ -36,7 +36,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
-  BookOpen,
   ArrowRight,
   Loader2,
   Plus,
@@ -50,7 +49,6 @@ import {
   Check,
 } from "lucide-react";
 import { GenerateButton } from "@/components/GenerateButton";
-import { FluidBackground } from "@/components/FluidBackground";
 import { LearningGoalWidget } from "@/components/LearningGoalWidget";
 import type { Course, Folder as FolderType } from "@shared/schema";
 
@@ -62,10 +60,20 @@ export default function Dashboard() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [prompt, setPrompt] = useState("");
+  // A topic typed on the landing page before signing in opens the generator pre-filled
+  const [pendingTopic] = useState(() => {
+    try {
+      const topic = sessionStorage.getItem("1lab:pending-topic");
+      sessionStorage.removeItem("1lab:pending-topic");
+      return topic ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [prompt, setPrompt] = useState(pendingTopic);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationStep, setGenerationStep] = useState("");
-  const [showGenerator, setShowGenerator] = useState(false);
+  const [showGenerator, setShowGenerator] = useState(pendingTopic !== "");
   const [courseToDelete, setCourseToDelete] = useState<Course | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -304,9 +312,8 @@ export default function Dashboard() {
 
   return (
     <Layout>
-      <FluidBackground />
       <div className="min-h-screen relative z-10">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
+        <div className="page-shell py-8 md:py-12">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -396,13 +403,8 @@ export default function Dashboard() {
               )}
             </AnimatePresence>
 
-            {user && (
-              <div className="w-full max-w-xs">
-                <LearningGoalWidget />
-              </div>
-            )}
-
-            <div>
+            <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_17rem] xl:grid-cols-[minmax(0,1fr)_19rem] lg:items-start">
+            <div className="min-w-0 @container">
               {coursesLoading ? (
                 <div className="flex items-center justify-center h-48">
                   <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
@@ -464,34 +466,22 @@ export default function Dashboard() {
                       </p>
                     </div>
                   ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-3 gap-4">
                   {filteredCourses.map((course, idx) => (
                     <motion.div
                       key={course.id}
                       initial={{ opacity: 0, y: 20 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ delay: idx * 0.05 }}
-                      whileHover={{ y: -4, transition: { duration: 0.2 } }}
                       className={`group cursor-pointer ${course.archived ? "opacity-60" : ""}`}
                       onClick={() => navigate(`/courses/${course.id}`)}
                       data-testid={`card-course-${course.id}`}
                     >
-                      <div className="relative p-5 h-full bg-card/80 backdrop-blur-sm border border-border overflow-hidden transition-all duration-300 group-hover:border-foreground/20 group-hover:shadow-lg group-hover:shadow-foreground/5">
-                        <motion.div
-                          className="absolute inset-0 bg-gradient-to-br from-foreground/[0.02] to-transparent"
-                          initial={{ opacity: 0 }}
-                          whileHover={{ opacity: 1 }}
-                        />
+                      <div className="relative p-5 h-full bg-card border border-border overflow-hidden transition-colors group-hover:border-foreground/20">
                         
                         <div className="relative z-10">
-                          <div className="flex items-start justify-between mb-3">
+                          <div className="absolute top-0 right-0 flex items-center gap-2">
                             <div className="flex items-center gap-2">
-                              <motion.div
-                                whileHover={{ rotate: 5 }}
-                                transition={{ type: "spring", stiffness: 400 }}
-                              >
-                                <BookOpen className="w-4 h-4 text-muted-foreground" strokeWidth={1.5} />
-                              </motion.div>
                               {course.archived && (
                                 <span className="text-[10px] uppercase tracking-wide text-muted-foreground bg-muted px-1.5 py-0.5">
                                   Archived
@@ -501,7 +491,7 @@ export default function Dashboard() {
                             <DropdownMenu>
                               <DropdownMenuTrigger
                                 onClick={(e) => e.stopPropagation()}
-                                className="p-1 -m-1 hover:bg-muted rounded opacity-0 group-hover:opacity-100 transition-opacity"
+                                className="p-1 -m-1 hover:bg-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 transition-opacity"
                                 data-testid={`button-course-menu-${course.id}`}
                               >
                                 <MoreVertical className="w-4 h-4 text-muted-foreground" />
@@ -583,7 +573,7 @@ export default function Dashboard() {
                             </DropdownMenu>
                           </div>
 
-                          <h3 className="font-medium mb-1.5 line-clamp-2 leading-snug group-hover:text-foreground transition-colors">{course.title}</h3>
+                          <h3 className="font-medium mb-1.5 pr-8 line-clamp-3 leading-snug group-hover:text-foreground transition-colors">{course.title}</h3>
                           <p className="text-sm text-muted-foreground line-clamp-2 mb-4 leading-relaxed">
                             {course.description || "No description"}
                           </p>
@@ -615,6 +605,13 @@ export default function Dashboard() {
                   )}
                 </div>
               )}
+            </div>
+
+            {user && (
+              <aside className="lg:sticky lg:top-20">
+                <LearningGoalWidget />
+              </aside>
+            )}
             </div>
           </motion.div>
         </div>

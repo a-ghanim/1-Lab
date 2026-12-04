@@ -3,27 +3,61 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import Anthropic from "@anthropic-ai/sdk";
 import { isAuthenticated } from "./auth";
+import { db } from "./db";
+import { courses, modules } from "@shared/schema";
+import { sql } from "drizzle-orm";
 
-// Claude model - claude-sonnet-4-20250514 is the latest
-const CLAUDE_MODEL = "claude-sonnet-4-20250514";
+const CLAUDE_MODEL = "claude-sonnet-5-5";
 
 const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
 });
 
-async function generateWithClaude(systemPrompt: string, userPrompt: string): Promise<string> {
-  const message = await anthropic.messages.create({
-    model: CLAUDE_MODEL,
-    max_tokens: 4096,
-    system: systemPrompt,
-    messages: [{ role: "user", content: userPrompt }],
-  });
-  
-  const content = message.content[0];
-  if (content.type === "text") {
-    return content.text;
+// Thinking is off (between_tools) for speed: these are single-shot writing tasks.
+// Effort trades length/thoroughness for latency per call site.
+async function generateWithClaude(
+  systemPrompt: string,
+  userPrompt: string,
+  effort: "low" | "medium" | "high" = "medium",
+  onText?: (snapshot: string) => void,
+): Promise<string> {
+  const stream = anthropic.beta.messages.stream({
+      model: CLAUDE_MODEL,
+      max_tokens: 16000,
+      thinking: { type: "between_tools" },
+      output_config: { effort },
+      // On a safety decline, the API re-runs the request on a fallback model
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      system: systemPrompt,
+      messages: [{ role: "user", content: userPrompt }],
+    });
+  if (onText) stream.on("text", (_delta, snapshot) => onText(snapshot));
+  const message = await stream.finalMessage();
+
+  if (message.stop_reason === "refusal") {
+    throw new Error("The AI declined to generate this content");
   }
-  throw new Error("Unexpected response type");
+  const text = message.content
+    .map((block) => (block.type === "text" ? block.text : ""))
+    .join("");
+  if (!text.trim()) {
+    throw new Error("The AI returned an empty response");
+  }
+  return text;
+}
+
+// Parses a JSON object/array out of a model reply, tolerating code fences or stray prose.
+function parseJsonReply<T = any>(text: string): T {
+  const cleaned = text.replace(/```json\s*/gi, "").replace(/```\s*/g, "").trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.search(/[{[]/);
+    const end = Math.max(cleaned.lastIndexOf("}"), cleaned.lastIndexOf("]"));
+    if (start === -1 || end <= start) throw new Error("AI response was not valid JSON");
+    return JSON.parse(cleaned.slice(start, end + 1));
+  }
 }
 
 async function searchVerifiedResources(topic: string, moduleTitle: string): Promise<any[]> {
@@ -47,14 +81,12 @@ Return ONLY valid JSON array:
   { "type": "course|video|article|paper", "title": "Exact real title", "author": "Real author/creator", "url": "Real working URL", "summary": "Brief summary" }
 ]
 
-If you're not certain a resource exists, DO NOT include it.`
+If you're not certain a resource exists, DO NOT include it.`,
+      "low"
     );
-    
-    const jsonMatch = text.replace(/```json\s*/gi, '').replace(/```\s*/g, '').match(/\[[\s\S]*\]/);
-    if (jsonMatch) {
-      return JSON.parse(jsonMatch[0]);
-    }
-    return [];
+
+    const resources = parseJsonReply(text);
+    return Array.isArray(resources) ? resources : [];
   } catch (e) {
     console.error('Resource search error:', e);
     return [];
@@ -138,10 +170,240 @@ Rules:
 3. Content should be comprehensive like a university textbook
 4. Include practical examples and real-world applications`;
 
+type GenerationEvent = (type: string, data: Record<string, unknown>) => void;
+
+// Writes one module's content, quizzes and resources. The content and the resource
+// lookup are independent calls, so they run concurrently.
+// Typical length of a full module reply (lesson JSON plus quizzes), measured from generated courses.
+// Used to turn streamed characters into a progress fraction.
+const EXPECTED_MODULE_CHARS = 19000;
+
+// Pulls the lesson overview out of a reply that is still streaming, so the page can show it as it's written.
+function partialOverview(snapshot: string): string {
+  const match = snapshot.match(/"overview"\s*:\s*"((?:[^"\\]|\\.)*)/);
+  if (!match) return "";
+  const raw = match[1].replace(/\\u[0-9a-fA-F]{0,3}$/, "").replace(/\\$/, "");
+  try {
+    return JSON.parse(`"${raw}"`);
+  } catch {
+    return "";
+  }
+}
+
+// Saves a module's streaming progress at most every 700ms. close() drains pending writes and stops
+// further ones, so a late progress write can never land on top of the finished content.
+function moduleProgressWriter(moduleId: string) {
+  let lastWrite = 0;
+  let closed = false;
+  let chain: Promise<unknown> = Promise.resolve();
+  return {
+    onText(snapshot: string) {
+      const now = Date.now();
+      if (closed || now - lastWrite < 700) return;
+      lastWrite = now;
+      const progress = Math.min(0.97, snapshot.length / EXPECTED_MODULE_CHARS);
+      const partial = partialOverview(snapshot);
+      chain = chain
+        .then(() => (closed ? undefined : storage.updateModule(moduleId, { content: { loading: true, progress, partial } })))
+        .catch((err) => console.error("Progress write failed:", err));
+    },
+    async close() {
+      closed = true;
+      await chain;
+    },
+  };
+}
+
+async function buildModule(
+  courseId: string,
+  courseTitle: string,
+  module: { id: string; title: string; description: string | null },
+  moduleNumber?: number,
+) {
+  const progress = moduleProgressWriter(module.id);
+  let contentText: string;
+  let verifiedResources: any[];
+  try {
+    [contentText, verifiedResources] = await Promise.all([
+    generateWithClaude(
+      MODULE_CONTENT_PROMPT,
+      `Generate complete content for this module:
+Course: "${courseTitle}"
+Module${moduleNumber ? ` ${moduleNumber}` : ""}: "${module.title}"
+Description: "${module.description ?? ""}"
+
+Return ONLY valid JSON.`,
+      "medium",
+      progress.onText,
+    ),
+    searchVerifiedResources(courseTitle, module.title),
+  ]);
+  } finally {
+    await progress.close();
+  }
+
+  const content = parseJsonReply(contentText);
+
+  const [existingQuizzes, existingResources] = await Promise.all([
+    storage.getQuizzesByModule(module.id),
+    storage.getResourcesByModule(module.id),
+  ]);
+
+  const quizzes: any[] = existingQuizzes.length === 0 && Array.isArray(content.quizzes) ? content.quizzes : [];
+  const resources: any[] =
+    existingResources.length > 0
+      ? []
+      : verifiedResources.length > 0
+        ? verifiedResources
+        : Array.isArray(content.resources) ? content.resources : [];
+
+  await Promise.all([
+    ...quizzes.map((quiz, q) =>
+      storage.createQuiz({
+        moduleId: module.id,
+        question: quiz.question || "",
+        options: quiz.options || [],
+        correctAnswer: quiz.correctAnswer || "",
+        explanation: quiz.explanation || "",
+        order: q + 1,
+      }),
+    ),
+    ...resources.map((resource) =>
+      storage.createResource({
+        courseId,
+        moduleId: module.id,
+        type: resource.type || "article",
+        title: resource.title || "Resource",
+        author: resource.author || null,
+        url: resource.url || null,
+        summary: resource.summary || null,
+      }),
+    ),
+  ]);
+
+  // Content is saved last: loading:false is what tells the client the module is ready
+  await storage.updateModule(module.id, {
+    content: { ...(content.content || {}), loading: false },
+    estimatedMinutes: content.estimatedMinutes || 30,
+  });
+
+  return { content, quizCount: quizzes.length, resourceCount: resources.length };
+}
+
+async function markModuleFailed(moduleId: string, error: unknown) {
+  const message = error instanceof Error ? error.message : "Generation failed";
+  await storage.updateModule(moduleId, { content: { loading: false, failed: true, error: message } });
+}
+
+// Outline first (fast), then every module in parallel. Progress is persisted on the
+// course/module rows so the course page can poll it; `emit` mirrors it to an SSE stream.
+async function generateCourseContent(courseId: string, prompt: string, emit: GenerationEvent = () => {}) {
+  const startedAt = new Date().toISOString();
+  await storage.updateCourse(courseId, { curriculum: { generating: true, startedAt } });
+  emit("progress", { step: "outline", message: "Creating course outline..." });
+
+  let outline: any;
+  try {
+    outline = parseJsonReply(
+      await generateWithClaude(
+        COURSE_OUTLINE_PROMPT,
+        `Create a course outline for: "${prompt}". Return ONLY valid JSON.`,
+        "low",
+      ),
+    );
+    if (!Array.isArray(outline.modules) || outline.modules.length === 0) {
+      throw new Error("The outline came back without any modules");
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Generation failed";
+    await storage.updateCourse(courseId, {
+      curriculum: { generating: false, failed: true, error: message, startedAt },
+    });
+    throw error;
+  }
+
+  await storage.updateCourse(courseId, {
+    title: outline.title || prompt,
+    description: outline.description || "",
+    curriculum: { ...outline, startedAt },
+    totalModules: outline.modules.length,
+    estimatedHours: outline.estimatedHours || 0,
+  });
+  emit("course_updated", {
+    title: outline.title,
+    description: outline.description,
+    totalModules: outline.modules.length,
+  });
+
+  const moduleRecords = await Promise.all(
+    outline.modules.map((mod: any, i: number) =>
+      storage.createModule({
+        courseId,
+        title: mod.title || "Untitled",
+        description: mod.description || "",
+        order: mod.order || i + 1,
+        content: { loading: true },
+        estimatedMinutes: 30,
+      }),
+    ),
+  );
+  for (const moduleRecord of moduleRecords) {
+    emit("module_created", {
+      module: {
+        id: moduleRecord.id,
+        title: moduleRecord.title,
+        description: moduleRecord.description,
+        order: moduleRecord.order,
+        loading: true,
+      },
+    });
+  }
+
+  await Promise.all(
+    moduleRecords.map(async (moduleRecord, i) => {
+      emit("module_generating", {
+        moduleId: moduleRecord.id,
+        moduleIndex: i,
+        message: `Generating "${moduleRecord.title}"...`,
+      });
+      try {
+        const result = await buildModule(courseId, outline.title || prompt, moduleRecord, i + 1);
+        emit("module_complete", {
+          moduleId: moduleRecord.id,
+          moduleIndex: i,
+          content: result.content.content,
+          quizCount: result.quizCount,
+          resourceCount: result.resourceCount,
+        });
+      } catch (moduleError: any) {
+        console.error(`Module ${i} generation error:`, moduleError);
+        await markModuleFailed(moduleRecord.id, moduleError);
+        emit("module_error", { moduleId: moduleRecord.id, moduleIndex: i, message: moduleError.message });
+      }
+    }),
+  );
+}
+
+// Generation runs in-process, so anything still marked as generating at startup was cut
+// off by a restart. Mark it failed so the UI offers a retry instead of waiting forever.
+// (Assumes a single server instance.)
+async function failInterruptedGenerations() {
+  const error = "Generation was interrupted. Try again.";
+  await db
+    .update(courses)
+    .set({ curriculum: sql`jsonb_build_object('generating', false, 'failed', true, 'error', ${error}::text)` })
+    .where(sql`${courses.curriculum}->>'generating' = 'true'`);
+  await db
+    .update(modules)
+    .set({ content: sql`jsonb_build_object('loading', false, 'failed', true, 'error', ${error}::text)` })
+    .where(sql`${modules.content}->>'loading' = 'true'`);
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+  await failInterruptedGenerations();
 
   // Profile endpoints
   app.get("/api/profile", isAuthenticated, async (req: Request, res: Response) => {
@@ -353,8 +615,8 @@ export async function registerRoutes(
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders();
 
-    const sendEvent = (type: string, data: any) => {
-      res.write(`data: ${JSON.stringify({ type, ...data })}\n\n`);
+    const sendEvent: GenerationEvent = (type, data) => {
+      if (!res.writableEnded) res.write(`data: ${JSON.stringify({ type, ...data })}\n\n`);
     };
 
     if (!prompt || typeof prompt !== "string") {
@@ -370,7 +632,7 @@ export async function registerRoutes(
     }
 
     try {
-      // Step 1: Create course IMMEDIATELY with placeholder data - enables instant navigation
+      // Create the course immediately so the client can navigate to it while content generates
       sendEvent('progress', { step: 'creating', message: 'Setting up your course...' });
 
       const course = await storage.createCourse({
@@ -383,175 +645,37 @@ export async function registerRoutes(
         estimatedHours: 0,
       });
 
-      // Send course created event IMMEDIATELY - frontend navigates to course page
-      sendEvent('course_created', { 
-        course,
-        modules: []
-      });
+      sendEvent('course_created', { course, modules: [] });
 
-      // Step 2: Generate course outline in background
-      sendEvent('progress', { step: 'outline', message: 'Creating course outline...' });
-
-      const outlineContent = await generateWithClaude(
-        COURSE_OUTLINE_PROMPT,
-        `Create a course outline for: "${prompt}". Return ONLY valid JSON.`
-      );
-
-      let outlineJson = outlineContent.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
-      let outline;
-      try {
-        outline = JSON.parse(outlineJson);
-      } catch (e) {
-        sendEvent('error', { message: 'Failed to parse outline' });
-        res.end();
-        return;
-      }
-
-      // Update course with real title and description
-      await storage.updateCourse(course.id, {
-        title: outline.title || prompt,
-        description: outline.description || "",
-        curriculum: outline,
-        totalModules: outline.modules?.length || 0,
-        estimatedHours: outline.estimatedHours || 0,
-      });
-
-      sendEvent('course_updated', {
-        title: outline.title,
-        description: outline.description,
-        totalModules: outline.modules?.length || 0
-      });
-
-      // Create placeholder modules in database
-      const moduleRecords: any[] = [];
-      for (const mod of outline.modules || []) {
-        const moduleRecord = await storage.createModule({
-          courseId: course.id,
-          title: mod.title || "Untitled",
-          description: mod.description || "",
-          order: mod.order || 1,
-          content: { loading: true },
-          estimatedMinutes: 30,
-        });
-        moduleRecords.push(moduleRecord);
-
-        // Send module created event so frontend can show it immediately
-        sendEvent('module_created', {
-          module: {
-            id: moduleRecord.id,
-            title: moduleRecord.title,
-            description: moduleRecord.description,
-            order: moduleRecord.order,
-            loading: true
-          }
-        });
-      }
-
-      // Step 3: Generate full content for each module
-      for (let i = 0; i < moduleRecords.length; i++) {
-        const moduleRecord = moduleRecords[i];
-        const moduleOutline = outline.modules[i];
-
-        sendEvent('module_generating', { 
-          moduleId: moduleRecord.id, 
-          moduleIndex: i,
-          message: `Generating "${moduleOutline.title}"...`
-        });
-
-        try {
-          const contentText = await generateWithClaude(
-            MODULE_CONTENT_PROMPT,
-            `Generate complete content for this module:
-Course: "${outline.title}"
-Module ${i + 1}: "${moduleOutline.title}"
-Description: "${moduleOutline.description}"
-
-Return ONLY valid JSON.`
-          );
-
-          let contentJson = contentText.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim() || '{}';
-          
-          let content;
-          try {
-            content = JSON.parse(contentJson);
-          } catch (e) {
-            content = { content: { overview: "Content generation failed" }, simulationCode: null, quizzes: [], resources: [] };
-          }
-
-          // Update module with full content (set loading: false to indicate completion)
-          await storage.updateModule(moduleRecord.id, {
-            content: { ...(content.content || {}), loading: false },
-            estimatedMinutes: content.estimatedMinutes || 30,
-          });
-
-          // Create quizzes
-          if (content.quizzes && Array.isArray(content.quizzes)) {
-            for (let q = 0; q < content.quizzes.length; q++) {
-              const quiz = content.quizzes[q];
-              await storage.createQuiz({
-                moduleId: moduleRecord.id,
-                question: quiz.question || "",
-                options: quiz.options || [],
-                correctAnswer: quiz.correctAnswer || "",
-                explanation: quiz.explanation || "",
-                order: q + 1,
-              });
-            }
-          }
-
-          // Create verified resources using Google Search grounding
-          let verifiedResources: any[] = [];
-          try {
-            verifiedResources = await searchVerifiedResources(outline.title, moduleOutline.title);
-          } catch (resourceError) {
-            console.error('Resource search failed:', resourceError);
-          }
-          
-          // Use verified resources if available, otherwise fallback to AI-generated
-          const resourcesToCreate = verifiedResources.length > 0 
-            ? verifiedResources 
-            : (content.resources && Array.isArray(content.resources) ? content.resources : []);
-          
-          for (const resource of resourcesToCreate) {
-            await storage.createResource({
-              courseId: course.id,
-              moduleId: moduleRecord.id,
-              type: resource.type || "article",
-              title: resource.title || "Resource",
-              author: resource.author || null,
-              url: resource.url || null,
-              summary: resource.summary || null,
-            });
-          }
-
-          // Send module completed event
-          sendEvent('module_complete', {
-            moduleId: moduleRecord.id,
-            moduleIndex: i,
-            content: content.content,
-            simulationCode: content.simulationCode,
-            quizCount: content.quizzes?.length || 0,
-            resourceCount: content.resources?.length || 0,
-          });
-
-        } catch (moduleError: any) {
-          console.error(`Module ${i} generation error:`, moduleError);
-          sendEvent('module_error', { 
-            moduleId: moduleRecord.id, 
-            moduleIndex: i, 
-            message: moduleError.message 
-          });
-        }
-      }
-
+      await generateCourseContent(course.id, prompt, sendEvent);
       sendEvent('complete', { courseId: course.id });
-      res.end();
-
     } catch (error: any) {
       console.error("Streaming course generation error:", error);
       sendEvent('error', { message: error.message || 'Generation failed' });
-      res.end();
     }
+    res.end();
+  });
+
+  // Retry a course whose outline failed. Runs in the background; the course page polls.
+  app.post("/api/courses/:id/retry", isAuthenticated, async (req: Request, res: Response) => {
+    const user = req.user as any;
+    const course = await storage.getCourse(req.params.id as string);
+    if (!course || course.userId !== user.claims.sub) {
+      return res.status(404).json({ error: "Course not found" });
+    }
+    if (!(course.curriculum as any)?.failed) {
+      return res.status(409).json({ error: "Course is not in a failed state" });
+    }
+    if (!process.env.ANTHROPIC_API_KEY) {
+      return res.status(503).json({ error: "AI service not configured" });
+    }
+
+    const updated = await storage.updateCourse(course.id, { curriculum: { generating: true } });
+    res.json(updated);
+
+    generateCourseContent(course.id, course.prompt).catch((error) => {
+      console.error("Course retry error:", error);
+    });
   });
 
   // Module endpoints
@@ -601,73 +725,12 @@ Return ONLY valid JSON.`
         return res.status(404).json({ error: "Course not found" });
       }
 
-      // Generate content
-      const contentText = await generateWithClaude(
-        MODULE_CONTENT_PROMPT,
-        `Generate complete content for this module:
-Course: "${course.title}"
-Module: "${module.title}"
-Description: "${module.description}"
-
-Return ONLY valid JSON.`
-      );
-
-      let contentJson = contentText.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim() || '{}';
-      
-      let content;
       try {
-        content = JSON.parse(contentJson);
-      } catch (e) {
-        content = { content: { overview: "Content generation failed. Please try again." }, quizzes: [], resources: [] };
-      }
-
-      // Update module with full content
-      await storage.updateModule(moduleId, {
-        content: { ...(content.content || {}), loading: false },
-        estimatedMinutes: content.estimatedMinutes || 30,
-      });
-
-      // Create quizzes if they don't exist
-      const existingQuizzes = await storage.getQuizzesByModule(moduleId);
-      if (existingQuizzes.length === 0 && content.quizzes && Array.isArray(content.quizzes)) {
-        for (let q = 0; q < content.quizzes.length; q++) {
-          const quiz = content.quizzes[q];
-          await storage.createQuiz({
-            moduleId: moduleId,
-            question: quiz.question || "",
-            options: quiz.options || [],
-            correctAnswer: quiz.correctAnswer || "",
-            explanation: quiz.explanation || "",
-            order: q + 1,
-          });
-        }
-      }
-
-      // Create resources if they don't exist
-      const existingResources = await storage.getResourcesByModule(moduleId);
-      if (existingResources.length === 0) {
-        let verifiedResources: any[] = [];
-        try {
-          verifiedResources = await searchVerifiedResources(course.title, module.title);
-        } catch (resourceError) {
-          console.error('Resource search failed:', resourceError);
-        }
-        
-        const resourcesToCreate = verifiedResources.length > 0 
-          ? verifiedResources 
-          : (content.resources && Array.isArray(content.resources) ? content.resources : []);
-        
-        for (const resource of resourcesToCreate) {
-          await storage.createResource({
-            courseId: course.id,
-            moduleId: moduleId,
-            type: resource.type || "article",
-            title: resource.title || "Resource",
-            author: resource.author || null,
-            url: resource.url || null,
-            summary: resource.summary || null,
-          });
-        }
+        await storage.updateModule(moduleId, { content: { loading: true } });
+        await buildModule(course.id, course.title, module);
+      } catch (error) {
+        await markModuleFailed(moduleId, error);
+        throw error;
       }
 
       // Return updated module

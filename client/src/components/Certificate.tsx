@@ -137,7 +137,7 @@ export function Certificate({ courseId, courseTitle, isComplete }: CertificatePr
       <DialogContent className="max-w-4xl" data-testid="dialog-certificate">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Award className="w-5 h-5 text-yellow-500" strokeWidth={1.5} />
+            <Award className="w-5 h-5" strokeWidth={1.5} />
             Course Completion Certificate
           </DialogTitle>
           <DialogDescription>
@@ -163,7 +163,7 @@ export function Certificate({ courseId, courseTitle, isComplete }: CertificatePr
               
               <div className="flex justify-center gap-4 my-4">
                 <div className="w-24 h-0.5 bg-gradient-to-r from-transparent via-zinc-900 to-transparent" />
-                <Award className="w-8 h-8 text-yellow-600" />
+                <Award className="w-8 h-8" />
                 <div className="w-24 h-0.5 bg-gradient-to-r from-transparent via-zinc-900 to-transparent" />
               </div>
 
@@ -201,7 +201,7 @@ export function Certificate({ courseId, courseTitle, isComplete }: CertificatePr
           </div>
         ) : (
           <div className="text-center py-8 space-y-4">
-            <Award className="w-16 h-16 mx-auto text-yellow-500" strokeWidth={1} />
+            <Award className="w-16 h-16 mx-auto" strokeWidth={1} />
             <div>
               <h3 className="text-lg font-medium mb-2">Congratulations!</h3>
               <p className="text-muted-foreground mb-4">

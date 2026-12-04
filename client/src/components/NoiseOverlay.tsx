@@ -17,6 +17,8 @@ export function NoiseOverlay({ opacity = 0.03 }: { opacity?: number }) {
     };
 
     const generateNoise = () => {
+      // createImageData throws on a zero-sized canvas (e.g. a hidden or not-yet-laid-out viewport)
+      if (!canvas.width || !canvas.height) return;
       const imageData = ctx.createImageData(canvas.width, canvas.height);
       const data = imageData.data;
 

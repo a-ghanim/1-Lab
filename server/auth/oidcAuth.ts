@@ -16,12 +16,16 @@ function requiredEnv(name: string): string {
   return value;
 }
 
-const OIDC_ISSUER_URL = requiredEnv("OIDC_ISSUER_URL");
-const OIDC_CLIENT_ID = requiredEnv("OIDC_CLIENT_ID");
+// Local development without an OIDC provider: /api/login signs in a fixed local user.
+const LOCAL_DEV_AUTH =
+  process.env.NODE_ENV === "development" && !process.env.OIDC_ISSUER_URL;
 
 const getOidcConfig = memoize(
   async () => {
-    return client.discovery(new URL(OIDC_ISSUER_URL), OIDC_CLIENT_ID);
+    return client.discovery(
+      new URL(requiredEnv("OIDC_ISSUER_URL")),
+      requiredEnv("OIDC_CLIENT_ID"),
+    );
   },
   { maxAge: 3600 * 1000 },
 );
@@ -76,6 +80,14 @@ export async function setupAuth(app: Express) {
   app.use(passport.initialize());
   app.use(passport.session());
 
+  passport.serializeUser((user: Express.User, cb) => cb(null, user));
+  passport.deserializeUser((user: Express.User, cb) => cb(null, user));
+
+  if (LOCAL_DEV_AUTH) {
+    setupLocalDevAuth(app);
+    return;
+  }
+
   const config = await getOidcConfig();
 
   const verify: VerifyFunction = async (tokens, verified) => {
@@ -107,9 +119,6 @@ export async function setupAuth(app: Express) {
     }
   };
 
-  passport.serializeUser((user: Express.User, cb) => cb(null, user));
-  passport.deserializeUser((user: Express.User, cb) => cb(null, user));
-
   app.get("/api/login", (req, res, next) => {
     ensureStrategy(req.hostname);
     passport.authenticate(`oidc:${req.hostname}`, {
@@ -130,11 +139,35 @@ export async function setupAuth(app: Express) {
     req.logout(() => {
       res.redirect(
         client.buildEndSessionUrl(config, {
-          client_id: OIDC_CLIENT_ID,
+          client_id: requiredEnv("OIDC_CLIENT_ID"),
           post_logout_redirect_uri: process.env.APP_ORIGIN ?? `${req.protocol}://${req.hostname}`,
         }).href,
       );
     });
+  });
+}
+
+function setupLocalDevAuth(app: Express) {
+  console.warn("[auth] OIDC_ISSUER_URL not set; using local dev login");
+
+  app.get("/api/login", async (req, res, next) => {
+    const claims = {
+      sub: "local-dev",
+      email: "dev@localhost",
+      first_name: "Local",
+      last_name: "Dev",
+    };
+    try {
+      await upsertUser(claims);
+      const user = { claims, expires_at: Math.floor(Date.now() / 1000) + 365 * 24 * 60 * 60 };
+      req.login(user, (err) => (err ? next(err) : res.redirect("/")));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/logout", (req, res) => {
+    req.logout(() => res.redirect("/"));
   });
 }
 

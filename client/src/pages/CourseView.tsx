@@ -6,13 +6,23 @@ import { Layout } from "@/components/Layout";
 import { FocusTimer } from "@/components/FocusTimer";
 import { NotebookChat } from "@/components/NotebookChat";
 import { SourcesPanel } from "@/components/SourcesPanel";
-import { GeneratingLoader } from "@/components/GeneratingLoader";
+import {
+  CourseBuildStatus,
+  CourseFailedState,
+  ModuleFailedState,
+  ModuleWritingState,
+  GenerationProgress,
+  GenerationTabTitle,
+  ModuleProgressLine,
+  getModuleState,
+} from "@/components/GenerationStatus";
 import { AudioPlayer } from "@/components/AudioPlayer";
 import { ShareCourseDialog } from "@/components/ShareCourseDialog";
 import { ExportPDFButton } from "@/components/ExportPDFButton";
 import { Certificate } from "@/components/Certificate";
 import { CustomQuizForm } from "@/components/CustomQuizForm";
 import { CustomQuizList } from "@/components/CustomQuizList";
+import { LessonText, LessonInline, stripLessonMarkdown } from "@/components/LessonText";
 import { NotesPanel } from "@/components/NotesPanel";
 import { BookmarkButton } from "@/components/BookmarkButton";
 import { Button } from "@/components/ui/button";
@@ -53,6 +63,7 @@ export default function CourseView() {
   const [showCustomFeedback, setShowCustomFeedback] = useState<Record<string, boolean>>({});
   const [completedModules, setCompletedModules] = useState<Set<string>>(new Set());
   const [showChatPanel, setShowChatPanel] = useState(true);
+  const [showMobileChat, setShowMobileChat] = useState(false);
   const [showCustomQuizForm, setShowCustomQuizForm] = useState(false);
   const [showNotesPanel, setShowNotesPanel] = useState(false);
   const moduleStartTime = useRef<number>(Date.now());
@@ -126,25 +137,43 @@ export default function CourseView() {
       return res.json();
     },
     enabled: !!courseId,
-    refetchInterval: isStreaming ? 3000 : false,
+    // Keep following a generation while the tab is in the background (the tab title shows progress)
+    refetchIntervalInBackground: true,
+    refetchInterval: (query) =>
+      isStreaming || (query.state.data?.curriculum as any)?.generating ? 1500 : false,
   });
+
+  const courseGenerating = (course?.curriculum as any)?.generating === true;
 
   const { data: modules = [], isLoading: modulesLoading } = useQuery<Module[]>({
     queryKey: ["/api/courses", courseId, "modules"],
     queryFn: async () => {
       const res = await fetch(`/api/courses/${courseId}/modules`, { credentials: "include" });
-      if (!res.ok) return [];
+      // Throw rather than return [] so a failed poll keeps the last good list instead of blanking the course
+      if (!res.ok) throw new Error(`Failed to load modules (${res.status})`);
       return res.json();
     },
     enabled: !!courseId,
-    refetchInterval: isStreaming ? 3000 : false,
+    // Keep following a generation while the tab is in the background (the tab title shows progress)
+    refetchIntervalInBackground: true,
+    refetchInterval: (query) =>
+      isStreaming || courseGenerating || query.state.data?.some((m) => getModuleState(m) === "writing")
+        ? 1000
+        : false,
   });
 
-  const isModuleLoading = useCallback((module: Module) => {
-    const content = module.content as any;
-    if (content?.loading === false) return false;
-    return content?.loading === true || (!content?.overview);
-  }, []);
+  const retryCourse = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/courses/${courseId}/retry`, { method: "POST", credentials: "include" });
+      if (!res.ok) throw new Error("Failed to retry course");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/courses", courseId] });
+    },
+  });
+
+  const isModuleLoading = useCallback((module: Module) => getModuleState(module) === "writing", []);
 
   useEffect(() => {
     if (isStreaming && modules.length > 0) {
@@ -253,151 +282,188 @@ export default function CourseView() {
     );
   }
 
-  const isGenerating = (course.curriculum as any)?.generating === true || modules.length === 0;
+  const curriculum = course.curriculum as any;
+  const courseFailed = curriculum?.failed === true && modules.length === 0;
+  const isGenerating = !courseFailed && (curriculum?.generating === true || modules.length === 0);
+  const generationStartedAt = curriculum?.startedAt ?? course.createdAt;
   const moduleContent = currentModule?.content as any;
 
   const getFullContent = () => {
     if (!moduleContent) return "";
     const parts = [];
-    if (moduleContent.overview) parts.push(moduleContent.overview);
-    if (moduleContent.detailedExplanation) parts.push(moduleContent.detailedExplanation);
-    if (moduleContent.keyPoints?.length) parts.push(moduleContent.keyPoints.join(". "));
+    if (moduleContent.overview) parts.push(stripLessonMarkdown(moduleContent.overview));
+    if (moduleContent.detailedExplanation) parts.push(stripLessonMarkdown(moduleContent.detailedExplanation));
+    if (moduleContent.keyPoints?.length) parts.push(stripLessonMarkdown(moduleContent.keyPoints.join(". ")));
     return parts.join("\n\n");
   };
 
-  return (
-    <Layout>
-      <div className="min-h-screen bg-background">
-        <div className="flex h-[calc(100vh-64px)]">
-          <div className="flex-1 overflow-y-auto">
-            <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-              <div className="flex items-center justify-between mb-6">
+  const backLink = (
+    <button
+      onClick={() => navigate("/dashboard")}
+      className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
+      data-testid="button-back-dashboard"
+    >
+      <ArrowLeft className="w-4 h-4" strokeWidth={1.5} />
+      Back
+    </button>
+  );
+
+  const courseNav = (
+    <div className="space-y-4">
+      <div className="p-4 bg-card border border-border">
+        <h1 className="font-medium mb-2 line-clamp-2">{course.title}</h1>
+        <div className="flex items-center gap-3 text-xs text-muted-foreground mb-3">
+          <span className="flex items-center gap-1">
+            <BookOpen className="w-3 h-3" strokeWidth={1.5} />
+            {modules.length}
+          </span>
+          <span className="flex items-center gap-1">
+            <Clock className="w-3 h-3" strokeWidth={1.5} />
+            {course.estimatedHours || 0}h
+          </span>
+        </div>
+        {isGenerating || modules.some(isModuleLoading) ? (
+          <GenerationProgress modules={modules} startedAt={generationStartedAt} label="Writing" />
+        ) : (
+          <Progress
+            value={modules.length > 0 ? (completedModules.size / modules.length) * 100 : 0}
+            className="h-1"
+          />
+        )}
+      </div>
+
+      <div className="bg-card border border-border">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Modules</span>
+          {(isGenerating || modules.some(isModuleLoading)) && (
+            <Sparkles className="w-3 h-3 text-accent animate-pulse" />
+          )}
+        </div>
+        <div className="p-2">
+          {isGenerating && modules.length === 0 ? (
+            <div className="space-y-2 p-2">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="h-8 skeleton" />
+              ))}
+            </div>
+          ) : (
+            modules.map((module, idx) => {
+              const loading = isModuleLoading(module);
+              const failed = getModuleState(module) === "failed";
+              const done = completedModules.has(module.id);
+              return (
                 <button
-                  onClick={() => navigate("/dashboard")}
-                  className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-                  data-testid="button-back-dashboard"
+                  key={module.id}
+                  onClick={() => setSelectedModuleIndex(idx)}
+                  className={`w-full flex items-start gap-2 px-3 py-2 text-left text-sm transition-colors ${
+                    idx === selectedModuleIndex
+                      ? "bg-foreground/5 text-foreground"
+                      : done
+                        ? "text-muted-foreground"
+                        : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                  }`}
+                  data-testid={`button-module-${idx}`}
                 >
-                  <ArrowLeft className="w-4 h-4" strokeWidth={1.5} />
-                  Back
+                  <span className={`w-5 h-5 flex items-center justify-center text-xs ${
+                    done ? "text-foreground" : ""
+                  }`}>
+                    {loading ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : failed ? (
+                      <X className="w-3 h-3 text-destructive" strokeWidth={2} />
+                    ) : done ? (
+                      <Check className="w-3 h-3" strokeWidth={2} />
+                    ) : (
+                      <span className="opacity-50">{idx + 1}</span>
+                    )}
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="line-clamp-2 leading-snug">{module.title}</span>
+                    {loading && <ModuleProgressLine module={module} />}
+                  </span>
                 </button>
-                
-                <div className="flex items-center gap-2">
-                  {courseId && (
-                    <ShareCourseDialog courseId={courseId} courseTitle={course?.title} />
-                  )}
-                  {courseId && course && modules.length > 0 && (
-                    <ExportPDFButton 
-                      courseId={courseId} 
-                      courseTitle={course.title} 
-                      modules={modules} 
-                    />
-                  )}
-                  {courseId && course && modules.length > 0 && (
-                    <Certificate 
-                      courseId={courseId} 
-                      courseTitle={course.title}
-                      isComplete={modules.length > 0 && completedModules.size === modules.length}
-                    />
-                  )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setShowChatPanel(!showChatPanel)}
-                    className="gap-2 lg:hidden"
-                    data-testid="button-toggle-chat"
-                  >
-                    <MessageSquare className="w-4 h-4" strokeWidth={1.5} />
-                  </Button>
-                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <Layout wide>
+      <div className="flex h-[calc(100dvh-3.5rem)] bg-background">
+        {/* Module rail: full height on large screens */}
+        <aside className="hidden lg:flex w-72 xl:w-80 shrink-0 flex-col border-r border-border overflow-y-auto">
+          <div className="p-4 xl:p-5 space-y-5">
+            {backLink}
+            {courseNav}
+          </div>
+        </aside>
+
+        <div className="flex-1 min-w-0 overflow-y-auto">
+          <div className="mx-auto w-full max-w-[38rem] px-4 sm:px-6 py-6 lg:py-10">
+            <div className="flex items-center gap-2 mb-6 lg:mb-8">
+              <div className="lg:hidden">{backLink}</div>
+              <div className="ml-auto flex items-center gap-2">
+                {courseId && (
+                  <ShareCourseDialog courseId={courseId} courseTitle={course?.title} />
+                )}
+                {courseId && course && modules.length > 0 && (
+                  <ExportPDFButton 
+                    courseId={courseId} 
+                    courseTitle={course.title} 
+                    modules={modules} 
+                  />
+                )}
+                {courseId && course && modules.length > 0 && (
+                  <Certificate 
+                    courseId={courseId} 
+                    courseTitle={course.title}
+                    isComplete={modules.length > 0 && completedModules.size === modules.length}
+                  />
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowMobileChat(true)}
+                  className="gap-2 lg:hidden"
+                  aria-label="Open sources and chat"
+                  data-testid="button-toggle-chat"
+                >
+                  <MessageSquare className="w-4 h-4" strokeWidth={1.5} />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowChatPanel(!showChatPanel)}
+                  className="hidden lg:inline-flex"
+                  aria-label={showChatPanel ? "Hide sources and chat" : "Show sources and chat"}
+                  aria-pressed={showChatPanel}
+                >
+                  <MessageSquare className="w-4 h-4" strokeWidth={1.5} />
+                </Button>
               </div>
+            </div>
 
-              <div className="flex flex-col lg:flex-row gap-8">
-                {/* Sidebar */}
-                <aside className="lg:w-64 shrink-0">
-                  <div className="sticky top-6 space-y-4">
-                    <div className="p-4 bg-card border border-border">
-                      <h1 className="font-medium mb-2 line-clamp-2">{course.title}</h1>
-                      <div className="flex items-center gap-3 text-xs text-muted-foreground mb-3">
-                        <span className="flex items-center gap-1">
-                          <BookOpen className="w-3 h-3" strokeWidth={1.5} />
-                          {modules.length}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Clock className="w-3 h-3" strokeWidth={1.5} />
-                          {course.estimatedHours || 0}h
-                        </span>
-                      </div>
-                      <Progress 
-                        value={modules.length > 0 ? (completedModules.size / modules.length) * 100 : 0} 
-                        className="h-1" 
-                      />
-                    </div>
+            <div className="lg:hidden mb-8">{courseNav}</div>
 
-                    <div className="bg-card border border-border">
-                      <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-                        <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Modules</span>
-                        {(isStreaming || isGenerating) && (
-                          <Sparkles className="w-3 h-3 text-accent animate-pulse" />
-                        )}
-                      </div>
-                      <div className="p-2">
-                        {isGenerating && modules.length === 0 ? (
-                          <div className="space-y-2 p-2">
-                            {[1, 2, 3, 4].map((i) => (
-                              <div key={i} className="h-8 bg-muted animate-pulse" />
-                            ))}
-                          </div>
-                        ) : (
-                          modules.map((module, idx) => {
-                            const loading = isModuleLoading(module);
-                            const done = completedModules.has(module.id);
-                            return (
-                              <button
-                                key={module.id}
-                                onClick={() => setSelectedModuleIndex(idx)}
-                                className={`w-full flex items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                                  idx === selectedModuleIndex
-                                    ? "bg-foreground/5 text-foreground"
-                                    : done
-                                      ? "text-muted-foreground"
-                                      : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-                                }`}
-                                data-testid={`button-module-${idx}`}
-                              >
-                                <span className={`w-5 h-5 flex items-center justify-center text-xs ${
-                                  done ? "text-green-500" : ""
-                                }`}>
-                                  {loading ? (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                  ) : done ? (
-                                    <Check className="w-3 h-3" strokeWidth={2} />
-                                  ) : (
-                                    <span className="opacity-50">{idx + 1}</span>
-                                  )}
-                                </span>
-                                <span className="truncate flex-1">{module.title}</span>
-                              </button>
-                            );
-                          })
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </aside>
-
+            <div>
                 {/* Main Content */}
                 <main className="flex-1 min-w-0">
                   <AnimatePresence mode="wait">
-                    {isGenerating && !currentModule ? (
-                      <motion.div
-                        key="generating"
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="flex flex-col items-center justify-center py-20"
-                      >
-                        <GeneratingLoader size="lg" />
-                        <p className="mt-6 text-muted-foreground">Creating your course...</p>
+                    {courseFailed ? (
+                      <motion.div key="failed" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                        <CourseFailedState
+                          error={curriculum?.error}
+                          onRetry={() => retryCourse.mutate()}
+                          retrying={retryCourse.isPending}
+                          onBack={() => navigate("/dashboard")}
+                        />
+                      </motion.div>
+                    ) : isGenerating && !currentModule ? (
+                      <motion.div key="generating" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                        <CourseBuildStatus prompt={course.prompt} startedAt={generationStartedAt} modules={modules} />
                       </motion.div>
                     ) : currentModule ? (
                       <motion.div
@@ -409,9 +475,6 @@ export default function CourseView() {
                       >
                         {/* Module Header */}
                         <div>
-                          <p className="text-xs text-muted-foreground mb-1">
-                            Module {selectedModuleIndex + 1} of {modules.length}
-                          </p>
                           <div className="flex items-center gap-2">
                             <h2 className="text-2xl font-medium">{currentModule.title}</h2>
                             {courseId && (
@@ -425,33 +488,20 @@ export default function CourseView() {
                           </div>
                         </div>
 
-                        {isModuleLoading(currentModule) ? (
-                          <div className="flex flex-col items-center justify-center py-16">
-                            {regenerateModule.isPending ? (
-                              <>
-                                <GeneratingLoader size="sm" />
-                                <p className="mt-4 text-sm text-muted-foreground">Regenerating content...</p>
-                              </>
-                            ) : (
-                              <>
-                                <GeneratingLoader size="sm" />
-                                <p className="mt-4 text-sm text-muted-foreground">Generating content...</p>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => regenerateModule.mutate(currentModule.id)}
-                                  className="mt-4 gap-2"
-                                  data-testid="button-retry-generate"
-                                >
-                                  <RefreshCw className="w-4 h-4" />
-                                  Retry Generation
-                                </Button>
-                                <p className="mt-2 text-xs text-muted-foreground">
-                                  Content stuck? Click retry to regenerate.
-                                </p>
-                              </>
-                            )}
-                          </div>
+                        {getModuleState(currentModule) === "failed" ? (
+                          <ModuleFailedState
+                            error={moduleContent?.error}
+                            onRetry={() => regenerateModule.mutate(currentModule.id)}
+                            retrying={regenerateModule.isPending}
+                          />
+                        ) : isModuleLoading(currentModule) ? (
+                          <ModuleWritingState
+                            module={currentModule}
+                            modules={modules}
+                            startedAt={generationStartedAt}
+                            onRetry={() => regenerateModule.mutate(currentModule.id)}
+                            retrying={regenerateModule.isPending}
+                          />
                         ) : (
                           <>
                             {/* Audio Player */}
@@ -463,31 +513,49 @@ export default function CourseView() {
                             )}
 
                             {/* Main Content */}
-                            <div className="prose prose-neutral dark:prose-invert max-w-none">
+                            <div className="max-w-none text-[1.0625rem] leading-[1.75]">
                               {moduleContent?.overview && (
-                                <p className="text-foreground/90 leading-relaxed">
-                                  {moduleContent.overview}
-                                </p>
+                                <LessonText text={moduleContent.overview} className="text-foreground/90" />
                               )}
 
                               {moduleContent?.keyPoints?.length > 0 && (
-                                <div className="my-6 p-4 bg-muted/30 border-l-2 border-foreground/20">
-                                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-3">Key points</p>
-                                  <ul className="space-y-2 list-none pl-0 mb-0">
+                                <section className="my-10 p-5 md:p-6 bg-muted/40 border border-border" aria-labelledby="key-points">
+                                  <h3 id="key-points" className="text-[1.05rem] font-semibold mb-4">Key points</h3>
+                                  <ul className="space-y-3 text-[0.975rem] leading-relaxed text-foreground/85">
                                     {moduleContent.keyPoints.map((point: string, i: number) => (
-                                      <li key={i} className="flex items-start gap-2 text-sm text-foreground/80">
-                                        <span className="text-muted-foreground mt-0.5">•</span>
-                                        {point}
+                                      <li key={i} className="flex gap-3">
+                                        <span aria-hidden="true" className="w-1.5 h-1.5 mt-[0.65em] shrink-0 bg-foreground/60" />
+                                        <span className="min-w-0">
+                                          <LessonInline text={point} leadIn />
+                                        </span>
                                       </li>
                                     ))}
                                   </ul>
-                                </div>
+                                </section>
                               )}
 
                               {moduleContent?.detailedExplanation && (
-                                <p className="text-foreground/80 leading-relaxed whitespace-pre-line">
-                                  {moduleContent.detailedExplanation}
-                                </p>
+                                <LessonText text={moduleContent.detailedExplanation} className="text-foreground/85" />
+                              )}
+
+                              {Array.isArray(moduleContent?.examples) && moduleContent.examples.length > 0 && (
+                                <section className="mt-14" aria-labelledby="worked-examples">
+                                  <h2 id="worked-examples" className="text-[1.35rem] font-semibold tracking-[-0.01em] mb-2">
+                                    Worked examples
+                                  </h2>
+                                  <div className="divide-y divide-border border-y border-border">
+                                    {moduleContent.examples.map((ex: { title?: string; content?: string }, i: number) => (
+                                      <article key={i} className="py-7">
+                                        {ex.title && (
+                                          <h3 className="text-[1.1rem] leading-snug font-semibold mb-3">
+                                            {ex.title.replace(/^Example\s+\d+\s*[:.-]\s*/i, "")}
+                                          </h3>
+                                        )}
+                                        {ex.content && <LessonText text={ex.content} leadIn className="text-foreground/85" />}
+                                      </article>
+                                    ))}
+                                  </div>
+                                </section>
                               )}
                             </div>
 
@@ -497,7 +565,7 @@ export default function CourseView() {
                                 <div className="pt-6 border-t border-border">
                                   <CollapsibleTrigger asChild>
                                     <button
-                                      className="w-full flex items-center justify-between py-2 text-left hover:bg-muted/30 transition-colors rounded-sm -mx-2 px-2"
+                                      className="w-full flex items-center justify-between py-2 text-left hover:bg-muted/30 transition-colors -mx-2 px-2"
                                       data-testid="button-toggle-notes"
                                     >
                                       <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground flex items-center gap-2">
@@ -513,7 +581,7 @@ export default function CourseView() {
                                     </button>
                                   </CollapsibleTrigger>
                                   <CollapsibleContent>
-                                    <div className="mt-4 border border-border bg-card/50 rounded-md overflow-hidden min-h-[200px]">
+                                    <div className="mt-4 border border-border bg-card/50 overflow-hidden min-h-[200px]">
                                       <NotesPanel moduleId={currentModule.id} courseId={courseId} />
                                     </div>
                                   </CollapsibleContent>
@@ -550,9 +618,9 @@ export default function CourseView() {
                                                 className={`p-3 text-left text-sm border transition-colors ${
                                                   revealed
                                                     ? correct
-                                                      ? "border-green-500 bg-green-500/10"
+                                                      ? "border-foreground"
                                                       : selected
-                                                        ? "border-red-500 bg-red-500/10"
+                                                        ? "border-destructive bg-destructive/5"
                                                         : "border-border opacity-50"
                                                     : selected
                                                       ? "border-foreground bg-foreground/5"
@@ -565,8 +633,12 @@ export default function CourseView() {
                                                     {letters[optIdx]}
                                                   </span>
                                                   <span className="flex-1">{opt}</span>
-                                                  {revealed && correct && <Check className="w-4 h-4 text-green-500" />}
-                                                  {revealed && selected && !correct && <X className="w-4 h-4 text-red-500" />}
+                                                  {revealed && correct && (
+                                                    <span className="w-5 h-5 bg-primary text-primary-foreground flex items-center justify-center">
+                                                      <Check className="w-3.5 h-3.5" strokeWidth={2} />
+                                                    </span>
+                                                  )}
+                                                  {revealed && selected && !correct && <X className="w-4 h-4 text-destructive" />}
                                                 </span>
                                               </button>
                                             );
@@ -638,9 +710,9 @@ export default function CourseView() {
                                                 className={`p-3 text-left text-sm border transition-colors ${
                                                   revealed
                                                     ? correct
-                                                      ? "border-green-500 bg-green-500/10"
+                                                      ? "border-foreground"
                                                       : selected
-                                                        ? "border-red-500 bg-red-500/10"
+                                                        ? "border-destructive bg-destructive/5"
                                                         : "border-border opacity-50"
                                                     : selected
                                                       ? "border-foreground bg-foreground/5"
@@ -653,8 +725,12 @@ export default function CourseView() {
                                                     {letters[optIdx]}
                                                   </span>
                                                   <span className="flex-1">{opt}</span>
-                                                  {revealed && correct && <Check className="w-4 h-4 text-green-500" />}
-                                                  {revealed && selected && !correct && <X className="w-4 h-4 text-red-500" />}
+                                                  {revealed && correct && (
+                                                    <span className="w-5 h-5 bg-primary text-primary-foreground flex items-center justify-center">
+                                                      <Check className="w-3.5 h-3.5" strokeWidth={2} />
+                                                    </span>
+                                                  )}
+                                                  {revealed && selected && !correct && <X className="w-4 h-4 text-destructive" />}
                                                 </span>
                                               </button>
                                             );
@@ -748,33 +824,63 @@ export default function CourseView() {
                     )}
                   </AnimatePresence>
                 </main>
-              </div>
             </div>
           </div>
-
-          {/* Chat Panel */}
-          <AnimatePresence>
-            {showChatPanel && courseId && (
-              <motion.aside
-                initial={{ width: 0, opacity: 0 }}
-                animate={{ width: 360, opacity: 1 }}
-                exit={{ width: 0, opacity: 0 }}
-                transition={{ duration: 0.2 }}
-                className="hidden lg:flex flex-col border-l border-border bg-card/50 overflow-hidden"
-              >
-                <div className="flex-1 flex flex-col h-full">
-                  <div className="h-1/2 border-b border-border">
-                    <SourcesPanel notebookId={courseId} />
-                  </div>
-                  <div className="h-1/2">
-                    <NotebookChat notebookId={courseId} />
-                  </div>
-                </div>
-              </motion.aside>
-            )}
-          </AnimatePresence>
         </div>
+
+        {/* Sources + chat: a side panel on large screens, a full-screen sheet below that */}
+        <AnimatePresence>
+          {showChatPanel && courseId && (
+            <motion.aside
+              initial={{ opacity: 0, x: 24 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 24 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="hidden lg:flex w-[clamp(20rem,26vw,28rem)] shrink-0 flex-col border-l border-border bg-card"
+            >
+              <div className="max-h-[38%] min-h-[9rem] flex flex-col border-b border-border overflow-hidden">
+                <SourcesPanel notebookId={courseId} />
+              </div>
+              <div className="flex-1 min-h-0">
+                <NotebookChat notebookId={courseId} />
+              </div>
+            </motion.aside>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {showMobileChat && courseId && (
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 16 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="lg:hidden fixed inset-x-0 bottom-0 top-14 z-[60] flex flex-col bg-card"
+              role="dialog"
+              aria-label="Sources and chat"
+            >
+              <div className="flex items-center justify-between px-4 h-12 border-b border-border shrink-0">
+                <span className="text-sm font-medium">Sources &amp; chat</span>
+                <Button variant="ghost" size="sm" onClick={() => setShowMobileChat(false)} aria-label="Close">
+                  <X className="w-4 h-4" strokeWidth={1.5} />
+                </Button>
+              </div>
+              <div className="max-h-[35%] flex flex-col border-b border-border overflow-hidden">
+                <SourcesPanel notebookId={courseId} />
+              </div>
+              <div className="flex-1 min-h-0">
+                <NotebookChat notebookId={courseId} />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
+      <GenerationTabTitle
+        modules={modules}
+        startedAt={generationStartedAt}
+        courseTitle={course.title}
+        active={isGenerating || modules.some(isModuleLoading)}
+      />
       <FocusTimer courseId={courseId} moduleId={currentModule?.id} />
     </Layout>
   );

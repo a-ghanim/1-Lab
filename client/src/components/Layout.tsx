@@ -1,4 +1,5 @@
 import { Link } from "wouter";
+import { Logo } from "@/components/Logo";
 import { useAuth } from "@/hooks/use-auth";
 import { useTheme } from "@/hooks/use-theme";
 import { 
@@ -24,9 +25,11 @@ import {
 interface LayoutProps {
   children: React.ReactNode;
   showNav?: boolean;
+  /** Full-bleed pages (course view) align the header to the window edge instead of the page shell. */
+  wide?: boolean;
 }
 
-export function Layout({ children, showNav = true }: LayoutProps) {
+export function Layout({ children, showNav = true, wide = false }: LayoutProps) {
   const { user, logout, isAuthenticated } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
@@ -34,14 +37,13 @@ export function Layout({ children, showNav = true }: LayoutProps) {
     <div className="min-h-screen bg-background text-foreground dot-grid">
       {showNav && isAuthenticated && (
         <header className="fixed top-0 left-0 right-0 z-50 bg-background border-b border-border">
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className={wide ? "page-gutter" : "page-shell"}>
             <div className="flex items-center justify-between h-14">
               <Link 
                 href="/dashboard"
                 className="flex items-center gap-2"
               >
-                <div className="w-5 h-5 bg-primary" />
-                <span className="font-semibold hidden sm:block" style={{ fontFamily: "'Space Grotesk', sans-serif" }}>1Lab</span>
+                <Logo />
               </Link>
 
               <div className="flex items-center gap-2">

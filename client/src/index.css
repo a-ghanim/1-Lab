@@ -85,7 +85,18 @@
   --color-border: var(--color-border);
   --color-input: var(--color-input);
   --color-ring: var(--color-ring);
+
+  /* Square corners are a brand commitment: every radius step resolves to 0.
+     rounded-full is left alone for the few deliberate circles (avatars, switches). */
   --radius: 0px;
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+  --radius-3xl: 0px;
+  --radius-4xl: 0px;
   
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-display: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -156,6 +167,31 @@
   .text-balance {
     text-wrap: balance;
   }
+
+  /* Page containers. One gutter scale everywhere so the header, pages and panels line up.
+     page-shell: browsing pages (dashboard, folders, analytics) that should use wide screens.
+     page-narrow: focused, single-task pages (settings, review, flashcards). */
+  .page-shell,
+  .page-narrow {
+    width: 100%;
+    margin-inline: auto;
+  }
+  .page-shell,
+  .page-narrow,
+  .page-gutter { padding-inline: 1rem; }
+  .page-shell { max-width: 90rem; }
+  .page-narrow { max-width: 52rem; }
+
+  @media (min-width: 640px) {
+    .page-shell,
+    .page-narrow,
+    .page-gutter { padding-inline: 1.5rem; }
+  }
+  @media (min-width: 1024px) {
+    .page-shell,
+    .page-narrow,
+    .page-gutter { padding-inline: 2.5rem; }
+  }
   
   .animate-float {
     animation: float 8s ease-in-out infinite;
@@ -178,6 +214,46 @@
   @keyframes pulseSoft {
     0%, 100% { opacity: 0.5; }
     50% { opacity: 0.8; }
+  }
+
+  /* Placeholder block with a slow light sweep, for content that is still being written */
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--color-muted) 0%,
+      color-mix(in srgb, var(--color-foreground) 9%, var(--color-muted)) 50%,
+      var(--color-muted) 100%
+    );
+    background-size: 200% 100%;
+    animation: skeletonSweep 1.8s ease-in-out infinite;
+  }
+
+  /* A short bar travelling along its parent track: work in progress, unknown duration */
+  .indeterminate-bar {
+    animation: indeterminate 1.4s ease-in-out infinite;
+  }
+
+  @keyframes topic-drift {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+
+  @keyframes skeletonSweep {
+    from { background-position: 100% 0; }
+    to { background-position: -100% 0; }
+  }
+
+  @keyframes indeterminate {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(400%); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton,
+    .indeterminate-bar,
+    .animate-pulse-soft {
+      animation: none;
+    }
   }
   
   .btn-primary {
