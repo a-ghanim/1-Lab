@@ -402,7 +402,7 @@ export default function CourseView() {
         </aside>
 
         <div className="flex-1 min-w-0 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[38rem] px-4 sm:px-6 py-6 lg:py-10">
+          <div className="mx-auto w-full max-w-[38rem] px-4 sm:px-6 pt-6 pb-28 lg:py-10">
             <div className="flex items-center gap-2 mb-6 lg:mb-8">
               <div className="lg:hidden">{backLink}</div>
               <div className="ml-auto flex items-center gap-2">
@@ -778,6 +778,10 @@ export default function CourseView() {
                                 </div>
                               </div>
                             )}
+
+                            <p className="text-xs text-muted-foreground">
+                              An AI model wrote this lesson and its quiz. Check anything you plan to rely on.
+                            </p>
 
                             {/* Navigation */}
                             <div className="flex items-center justify-between pt-6 border-t border-border">

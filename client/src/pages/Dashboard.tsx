@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
@@ -60,7 +60,7 @@ export default function Dashboard() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  // A topic typed on the landing page before signing in opens the generator pre-filled
+  // A topic typed on the landing page starts writing as soon as the dashboard opens
   const [pendingTopic] = useState(() => {
     try {
       const topic = sessionStorage.getItem("1lab:pending-topic");
@@ -310,6 +310,13 @@ export default function Dashboard() {
     }
   };
 
+  const startedPending = useRef(false);
+  useEffect(() => {
+    if (!pendingTopic || startedPending.current) return;
+    startedPending.current = true;
+    generateCourse();
+  }, []);
+
   return (
     <Layout>
       <div className="min-h-screen relative z-10">
@@ -325,8 +332,8 @@ export default function Dashboard() {
                   Welcome, {user?.firstName || "Learner"}
                 </h1>
                 <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                  <span>{allCourses.length} courses</span>
-                  <span>{stats?.modulesCompleted || 0} modules</span>
+                  <span>{allCourses.length} {allCourses.length === 1 ? "course" : "courses"}</span>
+                  <span>{stats?.modulesCompleted || 0} {stats?.modulesCompleted === 1 ? "module" : "modules"} finished</span>
                   {(streak?.currentStreak || 0) > 0 && (
                     <span>{streak?.currentStreak} day streak</span>
                   )}

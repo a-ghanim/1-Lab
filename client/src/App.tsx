@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Switch, Route, Redirect } from "wouter";
 import { Loader2 } from "lucide-react";
 import { queryClient } from "./lib/queryClient";
@@ -8,27 +9,33 @@ import { ThemeProvider } from "@/hooks/use-theme";
 import { useAuth } from "@/hooks/use-auth";
 import NotFound from "@/pages/not-found";
 import Landing from "@/pages/Landing";
-import Onboarding from "@/pages/Onboarding";
-import Dashboard from "@/pages/Dashboard";
-import CourseView from "@/pages/CourseView";
-import Settings from "@/pages/Settings";
-import Bookmarks from "@/pages/Bookmarks";
-import Achievements from "@/pages/Achievements";
-import Flashcards from "@/pages/Flashcards";
-import Analytics from "@/pages/Analytics";
-import DailyReview from "@/pages/DailyReview";
-import Folders from "@/pages/Folders";
-import SharedCourse from "@/pages/SharedCourse";
+
+// The landing page ships on its own; the workspace loads when someone opens it.
+const Onboarding = lazy(() => import("@/pages/Onboarding"));
+const Dashboard = lazy(() => import("@/pages/Dashboard"));
+const CourseView = lazy(() => import("@/pages/CourseView"));
+const Settings = lazy(() => import("@/pages/Settings"));
+const Bookmarks = lazy(() => import("@/pages/Bookmarks"));
+const Achievements = lazy(() => import("@/pages/Achievements"));
+const Flashcards = lazy(() => import("@/pages/Flashcards"));
+const Analytics = lazy(() => import("@/pages/Analytics"));
+const DailyReview = lazy(() => import("@/pages/DailyReview"));
+const Folders = lazy(() => import("@/pages/Folders"));
+const SharedCourse = lazy(() => import("@/pages/SharedCourse"));
+
+function PageLoader() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-background">
+      <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
+    </div>
+  );
+}
 
 function ProtectedRoute({ component: Component }: { component: React.ComponentType }) {
   const { isAuthenticated, isLoading } = useAuth();
 
   if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-      </div>
-    );
+    return <PageLoader />;
   }
 
   if (!isAuthenticated) {
@@ -42,11 +49,7 @@ function PublicRoute({ component: Component }: { component: React.ComponentType 
   const { isAuthenticated, isLoading } = useAuth();
 
   if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-      </div>
-    );
+    return <PageLoader />;
   }
 
   if (isAuthenticated) {
@@ -82,7 +85,9 @@ function App() {
       <ThemeProvider>
         <TooltipProvider>
           <Toaster />
-          <Router />
+          <Suspense fallback={<PageLoader />}>
+            <Router />
+          </Suspense>
         </TooltipProvider>
       </ThemeProvider>
     </QueryClientProvider>

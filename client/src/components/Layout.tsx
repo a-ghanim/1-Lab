@@ -12,7 +12,10 @@ import {
   Moon,
   Bookmark,
   Brain,
-  Folder
+  Folder,
+  Layers,
+  BarChart3,
+  Trophy
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -88,6 +91,12 @@ export function Layout({ children, showNav = true, wide = false }: LayoutProps) 
                       </Link>
                     </DropdownMenuItem>
                     <DropdownMenuItem asChild>
+                      <Link href="/flashcards" className="flex items-center gap-2 w-full cursor-pointer">
+                        <Layers className="w-4 h-4" />
+                        Flashcards
+                      </Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem asChild>
                       <Link href="/folders" className="flex items-center gap-2 w-full cursor-pointer" data-testid="link-folders">
                         <Folder className="w-4 h-4" />
                         Folders
@@ -97,6 +106,18 @@ export function Layout({ children, showNav = true, wide = false }: LayoutProps) 
                       <Link href="/bookmarks" className="flex items-center gap-2 w-full cursor-pointer">
                         <Bookmark className="w-4 h-4" />
                         Bookmarks
+                      </Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem asChild>
+                      <Link href="/analytics" className="flex items-center gap-2 w-full cursor-pointer">
+                        <BarChart3 className="w-4 h-4" />
+                        Analytics
+                      </Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem asChild>
+                      <Link href="/achievements" className="flex items-center gap-2 w-full cursor-pointer">
+                        <Trophy className="w-4 h-4" />
+                        Achievements
                       </Link>
                     </DropdownMenuItem>
                     <DropdownMenuItem asChild>

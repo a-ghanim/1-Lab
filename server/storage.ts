@@ -64,7 +64,7 @@ import {
   type InsertCustomQuiz,
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc, sum, count, sql, isNotNull, inArray, lte } from "drizzle-orm";
+import { eq, and, desc, sum, count, sql, isNotNull, inArray, gte, lte } from "drizzle-orm";
 
 export interface IStorage {
   // User operations (handled by auth module)
@@ -243,23 +243,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteCourse(id: string): Promise<void> {
-    // Delete related data first (cascading delete)
-    const moduleIds = await db.select({ id: modules.id }).from(modules).where(eq(modules.courseId, id));
-    const moduleIdList = moduleIds.map(m => m.id);
-    
-    if (moduleIdList.length > 0) {
-      // Delete progress records that reference these modules first
-      await db.delete(progress).where(inArray(progress.moduleId, moduleIdList));
-      await db.delete(quizzes).where(inArray(quizzes.moduleId, moduleIdList));
-      await db.delete(resources).where(inArray(resources.moduleId, moduleIdList));
-    }
-    // Delete remaining progress by courseId (for records without moduleId)
-    await db.delete(progress).where(eq(progress.courseId, id));
-    await db.delete(resources).where(eq(resources.courseId, id));
-    await db.delete(studySessions).where(eq(studySessions.courseId, id));
-    await db.delete(sources).where(eq(sources.notebookId, id));
-    await db.delete(chatMessages).where(eq(chatMessages.notebookId, id));
-    await db.delete(modules).where(eq(modules.courseId, id));
+    // Modules, quizzes, notes, flashcards and the rest go with it (onDelete: cascade)
     await db.delete(courses).where(eq(courses.id, id));
   }
 
@@ -696,7 +680,7 @@ export class DatabaseStorage implements IStorage {
       .from(learningGoals)
       .where(and(
         eq(learningGoals.userId, userId),
-        sql`${learningGoals.weekStart} >= ${weekStart}`
+        gte(learningGoals.weekStart, weekStart)
       ))
       .orderBy(desc(learningGoals.weekStart))
       .limit(1);
@@ -837,30 +821,8 @@ export class DatabaseStorage implements IStorage {
   }
 
   async clearUserData(userId: string): Promise<void> {
-    // Get all user's courses first
-    const userCourses = await db.select().from(courses).where(eq(courses.userId, userId));
-    const courseIds = userCourses.map(c => c.id);
-
-    // Delete related data in order (respecting foreign keys)
-    if (courseIds.length > 0) {
-      // Delete quizzes for all modules of user's courses
-      const userModules = await db.select().from(modules).where(inArray(modules.courseId, courseIds));
-      const moduleIds = userModules.map(m => m.id);
-      
-      if (moduleIds.length > 0) {
-        await db.delete(quizzes).where(inArray(quizzes.moduleId, moduleIds));
-        await db.delete(resources).where(inArray(resources.moduleId, moduleIds));
-      }
-      
-      // Delete modules
-      await db.delete(modules).where(inArray(modules.courseId, courseIds));
-      
-      // Delete progress
-      await db.delete(progress).where(eq(progress.userId, userId));
-      
-      // Delete courses
-      await db.delete(courses).where(eq(courses.userId, userId));
-    }
+    // Everything attached to a course goes with it (onDelete: cascade)
+    await db.delete(courses).where(eq(courses.userId, userId));
 
     // Delete chat messages and sources
     await db.delete(chatMessages).where(eq(chatMessages.userId, userId));
@@ -953,7 +915,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createSharedCourse(courseId: string, userId: string): Promise<SharedCourse> {
-    const shareCode = Math.random().toString(36).substring(2, 10).toUpperCase();
+    const shareCode = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
     const [result] = await db
       .insert(sharedCourses)
       .values({ courseId, userId, shareCode })

@@ -1,26 +1,26 @@
-import { sql } from "drizzle-orm";
-import { index, jsonb, pgTable, timestamp, varchar } from "drizzle-orm/pg-core";
+import { index, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { createdAt, id, json, timestamp } from "../columns";
 
-// Session storage table for express-session with connect-pg-simple.
-export const sessions = pgTable(
+// Session storage table for express-session (server/auth/sessionStore.ts).
+export const sessions = sqliteTable(
   "sessions",
   {
-    sid: varchar("sid").primaryKey(),
-    sess: jsonb("sess").notNull(),
+    sid: text("sid").primaryKey(),
+    sess: json<any>("sess").notNull(),
     expire: timestamp("expire").notNull(),
   },
   (table) => [index("IDX_session_expire").on(table.expire)]
 );
 
-// Application user record, populated on first OIDC login.
-export const users = pgTable("users", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  email: varchar("email").unique(),
-  firstName: varchar("first_name"),
-  lastName: varchar("last_name"),
-  profileImageUrl: varchar("profile_image_url"),
-  createdAt: timestamp("created_at").defaultNow(),
-  updatedAt: timestamp("updated_at").defaultNow(),
+// Application user record, created on first sign-in, or when a guest opens the demo.
+export const users = sqliteTable("users", {
+  id: id(),
+  email: text("email").unique(),
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  profileImageUrl: text("profile_image_url"),
+  createdAt: createdAt("created_at"),
+  updatedAt: createdAt("updated_at"),
 });
 
 export type UpsertUser = typeof users.$inferInsert;

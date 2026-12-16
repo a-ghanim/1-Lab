@@ -1,14 +1,12 @@
-import { drizzle } from "drizzle-orm/node-postgres";
-import pg from "pg";
+import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
+import { migrate } from "drizzle-orm/durable-sqlite/migrator";
+import migrations from "../drizzle/migrations";
 import * as schema from "@shared/schema";
 
-const { Pool } = pg;
+// Assigned once, by openDatabase(), before the server takes its first request.
+export let db: DrizzleSqliteDODatabase<typeof schema>;
 
-if (!process.env.DATABASE_URL) {
-  throw new Error(
-    "DATABASE_URL must be set. Did you forget to provision a database?",
-  );
+export async function openDatabase(storage: DurableObjectStorage) {
+  db = drizzle(storage, { schema });
+  await migrate(db, migrations);
 }
-
-export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-export const db = drizzle(pool, { schema });

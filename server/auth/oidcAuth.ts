@@ -5,8 +5,10 @@ import passport from "passport";
 import session from "express-session";
 import type { Express, RequestHandler } from "express";
 import memoize from "memoizee";
-import connectPg from "connect-pg-simple";
+import { LimitReached } from "../limits";
 import { authStorage } from "./storage";
+import { openGuestAccount } from "./guest";
+import { DatabaseSessionStore } from "./sessionStore";
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -16,9 +18,8 @@ function requiredEnv(name: string): string {
   return value;
 }
 
-// Local development without an OIDC provider: /api/login signs in a fixed local user.
-const LOCAL_DEV_AUTH =
-  process.env.NODE_ENV === "development" && !process.env.OIDC_ISSUER_URL;
+// Without an OIDC provider, signing in opens a private guest workspace.
+const GUESTS_ONLY = () => !process.env.OIDC_ISSUER_URL;
 
 const getOidcConfig = memoize(
   async () => {
@@ -31,23 +32,17 @@ const getOidcConfig = memoize(
 );
 
 export function getSession() {
-  const sessionTtl = 7 * 24 * 60 * 60 * 1000;
-  const pgStore = connectPg(session);
-  const sessionStore = new pgStore({
-    conString: process.env.DATABASE_URL,
-    createTableIfMissing: false,
-    ttl: sessionTtl,
-    tableName: "sessions",
-  });
+  const sessionTtl = 30 * 24 * 60 * 60 * 1000;
 
   return session({
     secret: requiredEnv("SESSION_SECRET"),
-    store: sessionStore,
+    store: new DatabaseSessionStore(sessionTtl),
     resave: false,
     saveUninitialized: false,
     cookie: {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      secure: "auto",
       maxAge: sessionTtl,
     },
   });
@@ -83,8 +78,8 @@ export async function setupAuth(app: Express) {
   passport.serializeUser((user: Express.User, cb) => cb(null, user));
   passport.deserializeUser((user: Express.User, cb) => cb(null, user));
 
-  if (LOCAL_DEV_AUTH) {
-    setupLocalDevAuth(app);
+  if (GUESTS_ONLY()) {
+    setupGuestAuth(app);
     return;
   }
 
@@ -147,21 +142,16 @@ export async function setupAuth(app: Express) {
   });
 }
 
-function setupLocalDevAuth(app: Express) {
-  console.warn("[auth] OIDC_ISSUER_URL not set; using local dev login");
-
+function setupGuestAuth(app: Express) {
   app.get("/api/login", async (req, res, next) => {
-    const claims = {
-      sub: "local-dev",
-      email: "dev@localhost",
-      first_name: "Local",
-      last_name: "Dev",
-    };
+    if (req.isAuthenticated()) return res.redirect("/");
     try {
-      await upsertUser(claims);
+      const claims = { sub: await openGuestAccount(req) };
       const user = { claims, expires_at: Math.floor(Date.now() / 1000) + 365 * 24 * 60 * 60 };
       req.login(user, (err) => (err ? next(err) : res.redirect("/")));
     } catch (err) {
+      // This is a page load, not an API call, so the message has to read as a page.
+      if (err instanceof LimitReached) return res.status(err.status).type("text").send(err.message);
       next(err);
     }
   });

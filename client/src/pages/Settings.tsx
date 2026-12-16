@@ -230,7 +230,9 @@ export default function Settings() {
                   <div>
                     <p className="text-sm">Sign out</p>
                     <p className="text-xs text-muted-foreground">
-                      Log out of your account
+                      {user?.email
+                        ? "Log out of your account"
+                        : "This is a guest workspace. Signing out closes it for good."}
                     </p>
                   </div>
                   <Button

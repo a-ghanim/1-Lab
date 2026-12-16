@@ -265,7 +265,7 @@ export default function Landing() {
           className="text-sm px-3 py-2 hover:bg-muted transition-colors"
           data-testid="button-login-header"
         >
-          Sign in
+          Open 1Lab
         </button>
       </header>
 

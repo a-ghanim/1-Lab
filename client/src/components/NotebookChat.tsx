@@ -114,10 +114,10 @@ export function NotebookChat({ notebookId }: NotebookChatProps) {
           <div className="text-center py-12">
             <Bot className="w-5 h-5 mx-auto mb-3 text-muted-foreground" strokeWidth={1.5} />
             <p className="text-muted-foreground text-sm">
-              Ask questions about your sources
+              Ask about this course
             </p>
             <p className="text-muted-foreground/60 text-xs mt-1">
-              I'll answer based on your documents
+              Or add sources, and answers will come from them
             </p>
           </div>
         ) : (
@@ -166,7 +166,7 @@ export function NotebookChat({ notebookId }: NotebookChatProps) {
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask about your sources..."
+            placeholder="Ask a question..."
             className="flex-1 px-3 py-2 bg-background border border-border text-sm focus:outline-none focus:ring-1 focus:ring-foreground/20 placeholder:text-muted-foreground"
             disabled={sendMessage.isPending}
             data-testid="input-chat-message"
