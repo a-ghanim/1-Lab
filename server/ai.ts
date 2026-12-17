@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 
 /** Text generation on Claude. The key is the AI_API_KEY secret. */
 
-const MODEL = "claude-sonnet-5-5";
+const MODEL = "claude-haiku-5-5";
 
 /** "write" is for long lesson text, "quick" for short answers where latency matters. */
 export type Tier = "write" | "quick";
@@ -36,16 +36,13 @@ export async function generateText({
   if (!aiConfigured()) throw new Error("AI service not configured");
   client ??= new Anthropic({ apiKey: process.env.AI_API_KEY });
 
-  const stream = client.beta.messages.stream(
+  const stream = client.messages.stream(
     {
       model: MODEL,
       max_tokens: maxTokens,
       // These are single-shot writing tasks, so thinking is off for speed.
-      thinking: { type: "between_tools" },
+      thinking: { type: "disabled" },
       output_config: { effort: EFFORT[tier] },
-      // On a safety decline, the API re-runs the request on a fallback model.
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
       system,
       messages: [{ role: "user", content: prompt }],
     },

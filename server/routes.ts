@@ -51,7 +51,7 @@ Output Format: Valid JSON only, no markdown code blocks.
 }
 
 Rules:
-1. Create 2-3 quizzes that test understanding. Work each question out before writing it: exactly one option is right, and explanation and correctAnswer agree
+1. Create 2-3 quizzes that test understanding. Work each question out before writing it: exactly one option is right, and explanation and correctAnswer agree. Every wrong option must be a mistake a real learner of this topic could make: same subject, same period, same kind of answer as the right one, and similar in length. No joke, absurd or off-topic options, and none that can be ruled out without knowing the material
 2. Leave "resources" as an empty array
 3. Content should be comprehensive like a university textbook
 4. Include practical examples and real-world applications`;

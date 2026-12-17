@@ -21,7 +21,7 @@ Type any topic and 1Lab writes you a course on it: an outline, then every module
 | Client | React 19, Vite, Tailwind CSS 4, wouter, TanStack Query |
 | Server | Express, inside one Cloudflare Durable Object |
 | Database | The Durable Object's own SQLite, through Drizzle |
-| AI | Claude Sonnet 5.5, through the Claude API |
+| AI | Claude Haiku 5.5, through the Claude API |
 
 The browser talks to a Cloudflare Pages project that serves the client and forwards `/api` to the backend. The backend has no public address of its own.
 
