@@ -26,7 +26,7 @@ One sentence in, a full course out: the course is generated per learner, per top
 
 ## Capabilities and Constraints
 
-- Web app: React 19, Vite, Tailwind CSS v4, Express on a Cloudflare Durable Object with SQLite. Claude Haiku 5.5 generates all content.
+- Web app: React 19, Vite, Tailwind CSS v4, Express on a Cloudflare Durable Object with SQLite. Claude Sonnet 5.5 generates all content.
 - The public demo gives each visitor a guest workspace with no sign-up, within daily limits. OIDC sign-in is optional.
 - Light and dark themes both ship.
 - Undecided: pricing, plans, and any public launch details.
