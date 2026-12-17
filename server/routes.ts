@@ -58,7 +58,7 @@ Rules:
 
 type GenerationEvent = (type: string, data: Record<string, unknown>) => void;
 
-// Typical length of a full module reply (lesson JSON plus quizzes), measured on Gemma 4.
+// Typical length of a full module reply (lesson JSON plus quizzes).
 // Used to turn streamed characters into a progress fraction.
 const EXPECTED_MODULE_CHARS = 8500;
 

@@ -12,6 +12,7 @@
     "deploy": "APP_ORIGIN=https://1-lab.pages.dev npm run build && wrangler deploy && wrangler pages deploy --cwd pages --branch main"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@radix-ui/react-alert-dialog": "^1.1.15",
     "@radix-ui/react-collapsible": "^1.1.12",
     "@radix-ui/react-dialog": "^1.1.15",

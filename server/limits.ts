@@ -4,13 +4,13 @@ import { usage } from "@shared/schema";
 import { db } from "./db";
 
 /**
- * The public demo runs on free daily allowances for AI, database writes and storage. Each
- * visitor gets a share, and the demo as a whole stops before an allowance does. Reading the
+ * The public demo pays for its AI and runs on free daily allowances for database writes and
+ * storage. Each visitor gets a share, and the demo as a whole has a daily cap. Reading the
  * sample course and answering its quizzes keeps working when the AI share is spent.
  * "Visitor" is an IP address, so people on one campus network share these numbers.
  */
 const DAILY = {
-  course: { visitor: 4, everyone: 10 },
+  course: { visitor: 15, everyone: 60 },
   module: { visitor: 6, everyone: 30 },
   quick: { visitor: 25, everyone: 100 },
   guest: { visitor: 30, everyone: 300 },

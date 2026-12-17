@@ -1,29 +1,20 @@
-/**
- * Text generation on open models.
- *
- * Default: Cloudflare Workers AI, through the Worker's AI binding, so there is no key.
- * Alternative: any OpenAI-compatible endpoint (Ollama, Groq, Gemini, OpenRouter...) by
- * setting AI_BASE_URL, AI_API_KEY and, if needed, AI_MODEL / AI_MODEL_QUICK.
- */
+import Anthropic from "@anthropic-ai/sdk";
+
+/** Text generation on Claude. The key is the AI_API_KEY secret. */
+
+const MODEL = "claude-sonnet-5-5";
 
 /** "write" is for long lesson text, "quick" for short answers where latency matters. */
 export type Tier = "write" | "quick";
 
-const WORKERS_AI_MODELS: Record<Tier, string> = {
-  write: "@cf/google/gemma-4-26b-a4b-it",
-  quick: "@cf/openai/gpt-oss-20b",
-};
+const EFFORT = { write: "medium", quick: "low" } as const;
 
 const TIMEOUT_MS = 180_000;
 
-let workersAI: Ai | undefined;
-
-export function useWorkersAI(binding: Ai) {
-  workersAI = binding;
-}
+let client: Anthropic | undefined;
 
 export function aiConfigured(): boolean {
-  return Boolean(process.env.AI_BASE_URL || workersAI);
+  return Boolean(process.env.AI_API_KEY);
 }
 
 interface GenerateOptions {
@@ -35,73 +26,47 @@ interface GenerateOptions {
   onText?: (snapshot: string) => void;
 }
 
-async function openStream({ system, prompt, tier = "quick", maxTokens = 12_000 }: GenerateOptions) {
-  const request = {
-    messages: [
-      { role: "system", content: system },
-      { role: "user", content: prompt },
-    ],
-    max_tokens: maxTokens,
-    temperature: 0.5,
-    stream: true,
-  };
+export async function generateText({
+  system,
+  prompt,
+  tier = "quick",
+  maxTokens = 16_000,
+  onText,
+}: GenerateOptions): Promise<string> {
+  if (!aiConfigured()) throw new Error("AI service not configured");
+  client ??= new Anthropic({ apiKey: process.env.AI_API_KEY });
 
-  const baseUrl = process.env.AI_BASE_URL;
-  if (baseUrl) {
-    const model = (tier === "quick" && process.env.AI_MODEL_QUICK) || process.env.AI_MODEL;
-    const response = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(process.env.AI_API_KEY ? { Authorization: `Bearer ${process.env.AI_API_KEY}` } : {}),
-      },
-      body: JSON.stringify({ ...request, model }),
-    });
-    if (!response.ok || !response.body) {
-      throw new Error(`AI provider answered ${response.status}`);
-    }
-    return response.body;
-  }
+  const stream = client.beta.messages.stream(
+    {
+      model: MODEL,
+      max_tokens: maxTokens,
+      // These are single-shot writing tasks, so thinking is off for speed.
+      thinking: { type: "between_tools" },
+      output_config: { effort: EFFORT[tier] },
+      // On a safety decline, the API re-runs the request on a fallback model.
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      system,
+      messages: [{ role: "user", content: prompt }],
+    },
+    { signal: AbortSignal.timeout(TIMEOUT_MS) },
+  );
+  if (onText) stream.on("text", (_delta, snapshot) => onText(snapshot));
 
-  if (!workersAI) throw new Error("AI service not configured");
-  const model = WORKERS_AI_MODELS[tier];
-  // These are single-shot writing tasks, so the models' thinking step is kept off or low.
-  const speed = model.includes("gpt-oss")
-    ? { reasoning_effort: "low" }
-    : { chat_template_kwargs: { enable_thinking: false } };
-  return (await workersAI.run(model as any, { ...request, ...speed } as any)) as unknown as ReadableStream<Uint8Array>;
-}
-
-export async function generateText(options: GenerateOptions): Promise<string> {
-  const stream = await openStream(options);
-  const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
-  const timer = setTimeout(() => reader.cancel(new Error("timeout")).catch(() => {}), TIMEOUT_MS);
-
-  let buffer = "";
-  let text = "";
+  let message;
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += value;
-      const lines = buffer.split("\n");
-      buffer = lines.pop() ?? "";
-      for (const line of lines) {
-        if (!line.startsWith("data:")) continue;
-        const data = line.slice(5).trim();
-        if (!data || data === "[DONE]") continue;
-        const event = JSON.parse(data);
-        const delta = event.choices?.[0]?.delta?.content ?? event.response;
-        if (typeof delta === "string" && delta) {
-          text += delta;
-          options.onText?.(text);
-        }
-      }
-    }
-  } finally {
-    clearTimeout(timer);
+    message = await stream.finalMessage();
+  } catch (error) {
+    // The provider's own message can mention billing or keys, so it goes to the log only.
+    console.error("Claude request failed:", error);
+    if (error instanceof Anthropic.RateLimitError) throw new Error("The AI is busy. Try again in a minute.");
+    if (error instanceof Anthropic.APIError) throw new Error("The AI is unavailable right now. Try again later.");
+    throw error;
   }
+  console.log(`claude ${tier} in=${message.usage.input_tokens} out=${message.usage.output_tokens}`);
 
+  if (message.stop_reason === "refusal") throw new Error("The AI declined to write this");
+  const text = message.content.map((block) => (block.type === "text" ? block.text : "")).join("");
   if (!text.trim()) throw new Error("The AI returned an empty response");
   return text;
 }

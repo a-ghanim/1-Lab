@@ -21,7 +21,7 @@ Type any topic and 1Lab writes you a course on it: an outline, then every module
 | Client | React 19, Vite, Tailwind CSS 4, wouter, TanStack Query |
 | Server | Express, inside one Cloudflare Durable Object |
 | Database | The Durable Object's own SQLite, through Drizzle |
-| AI | Open models on Cloudflare Workers AI: Gemma 4 writes lessons, gpt-oss-20b does short jobs |
+| AI | Claude Sonnet 5.5, through the Claude API |
 
 The browser talks to a Cloudflare Pages project that serves the client and forwards `/api` to the backend. The backend has no public address of its own.
 
@@ -36,17 +36,17 @@ The demo has no sign-up, so it protects itself:
 
 ## Run it
 
-You need Node 22 or later and a free Cloudflare account for the AI models (`npx wrangler login`).
+You need Node 22 or later and a [Claude API key](https://platform.claude.com).
 
 ```bash
 git clone https://github.com/a-ghanim/1-Lab.git
 cd 1-Lab
 npm install
-cp .dev.vars.example .dev.vars   # then set SESSION_SECRET
+cp .dev.vars.example .dev.vars   # then set SESSION_SECRET and AI_API_KEY
 npm run dev
 ```
 
-The app opens at [localhost:5000](http://localhost:5000). To use another AI provider, or real sign-in through OpenID Connect, see [`.dev.vars.example`](.dev.vars.example).
+The app opens at [localhost:5000](http://localhost:5000). To use real sign-in through OpenID Connect, see [`.dev.vars.example`](.dev.vars.example).
 
 `npm run check` type-checks the client and server. After a change to `shared/schema.ts`, `npm run db:generate` writes the migration, which runs by itself on the next start.
 
@@ -57,6 +57,7 @@ Set your own `account_id` in `wrangler.jsonc`, then:
 ```bash
 npx wrangler pages project create 1-lab --production-branch main
 npx wrangler secret put SESSION_SECRET
+npx wrangler secret put AI_API_KEY
 npm run deploy
 ```
 

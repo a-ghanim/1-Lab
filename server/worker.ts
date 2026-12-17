@@ -5,7 +5,6 @@ import type { Express } from "express";
 import { createApp } from "./app";
 import { openDatabase } from "./db";
 import { deleteStaleGuests } from "./auth/guest";
-import { useWorkersAI } from "./ai";
 
 // The runtime can drop an idle object and build a new one in the same process. The port
 // belongs to the process, so it is bound once here and each new object swaps in its app.
@@ -17,7 +16,6 @@ const DAY = 24 * 60 * 60 * 1000;
 
 interface Env {
   SERVER: DurableObjectNamespace<Server>;
-  AI?: Ai;
   FLOOD: RateLimit;
 }
 
@@ -30,7 +28,6 @@ export class Server extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
-      if (env.AI) useWorkersAI(env.AI);
       await openDatabase(ctx.storage);
       app = await createApp();
       if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + DAY);
