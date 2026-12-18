@@ -26,6 +26,8 @@ interface GenerateOptions {
   maxTokens?: number;
   /** Called with everything written so far, as it streams in. */
   onText?: (snapshot: string) => void;
+  /** Stops the request early, e.g. when the person presses Stop. */
+  signal?: AbortSignal;
 }
 
 export async function generateText({
@@ -34,6 +36,7 @@ export async function generateText({
   tier = "quick",
   maxTokens = 16_000,
   onText,
+  signal,
 }: GenerateOptions): Promise<string> {
   if (!aiConfigured()) throw new Error("AI service not configured");
   client ??= new Anthropic({ apiKey: process.env.AI_API_KEY });
@@ -44,7 +47,8 @@ export async function generateText({
     system,
     messages: [{ role: "user" as const, content: prompt }],
   };
-  const options = { signal: AbortSignal.timeout(TIMEOUT_MS) };
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  const options = { signal: signal ? AbortSignal.any([signal, timeout]) : timeout };
   // These are single-shot tasks, so thinking is off for speed. Haiku has no server-side
   // fallback; on Sonnet a safety decline is re-run on a fallback model.
   const stream =

@@ -228,6 +228,25 @@
     animation: skeletonSweep 1.8s ease-in-out infinite;
   }
 
+  /* Words with the same slow sweep, for a status that is still working ("Thinking…") */
+  .sweep-text {
+    background-image: linear-gradient(
+      90deg,
+      var(--color-muted-foreground) 0%,
+      var(--color-foreground) 50%,
+      var(--color-muted-foreground) 100%
+    );
+    background-size: 200% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    animation: skeletonSweep 1.8s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sweep-text { animation: none; }
+  }
+
   /* A short bar travelling along its parent track: work in progress, unknown duration */
   .indeterminate-bar {
     animation: indeterminate 1.4s ease-in-out infinite;

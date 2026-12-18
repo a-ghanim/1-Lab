@@ -804,61 +804,96 @@ export async function registerRoutes(app: Express) {
     }
   });
 
+  /** Ends an answer that was stopped part-way; the client shows it as "Stopped". */
+  const STOPPED_MARK = "\n\n[stopped]";
+
+  // Answers stream as server-sent events: "text" with everything written so far, then "done"
+  // with the saved reply, or "error". The question is saved first, so it is never lost.
   app.post("/api/chat", isAuthenticated, allowance("quick"), async (req: Request, res: Response) => {
+    const user = req.user as any;
+    const notebookId = String(req.body.notebookId ?? "");
+    const message = typeof req.body.message === "string" ? req.body.message.trim().slice(0, 4000) : "";
+    if (!notebookId || !message) return res.status(400).json({ error: "A question is required" });
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders();
+    const send = (type: string, data: object) => {
+      if (!res.writableEnded) res.write(`data: ${JSON.stringify({ type, ...data })}\n\n`);
+    };
+    const stopped = new AbortController();
+    res.on("close", () => {
+      if (!res.writableFinished) stopped.abort();
+    });
+
+    let written = "";
     try {
-      const user = req.user as any;
-      const { notebookId, message } = req.body;
-      
-      // Save user message
-      await storage.createChatMessage({
-        userId: user.claims.sub,
-        notebookId,
-        role: "user",
-        content: message,
-      });
-      
-      // Get sources for context
-      const sources = await storage.getSourcesByNotebook(notebookId);
+      let earlier = (await storage.getChatMessages(notebookId)).slice(-11);
+      // Trying again after a failure: the question is already saved, so it isn't saved twice.
+      const last = earlier[earlier.length - 1];
+      if (req.body.retry === true && last?.role === "user" && last.content === message) {
+        earlier = earlier.slice(0, -1);
+      } else {
+        await storage.createChatMessage({ userId: user.claims.sub, notebookId, role: "user", content: message });
+      }
+      earlier = earlier.slice(-10);
+
+      // The open module is always read in full; sources, when the learner added any, come first.
+      const sources = (await storage.getSourcesByNotebook(notebookId)).filter((s) => s.content);
       const sourceContext = sources
-        .filter(s => s.content)
-        .map(s => `Source: ${s.title}\n${s.content}`)
+        .map((s) => `Source: ${s.title}\n${s.content}`)
         .join("\n\n---\n\n")
-        .slice(0, 20_000);
-      
-      // Without sources the assistant reads the course itself.
-      const lessons = sourceContext
-        ? ""
-        : (await storage.getModulesByCourse(notebookId))
-            .map((lesson) => `Module ${lesson.order}: ${lesson.title}\n${lesson.content?.detailedExplanation ?? ""}`)
-            .join("\n\n---\n\n")
-            .slice(0, 24_000);
+        .slice(0, 16_000);
+      const lessons = await storage.getModulesByCourse(notebookId);
+      const open = lessons.find((lesson) => lesson.id === req.body.moduleId);
+      const openText = open ? String(open.content?.detailedExplanation ?? "") : "";
+      const outline = lessons
+        .filter((lesson) => lesson !== open)
+        .map((lesson) => `Module ${lesson.order}: ${lesson.title}\n${String(lesson.content?.overview ?? "").slice(0, 1200)}`)
+        .join("\n\n")
+        .slice(0, sourceContext ? 6_000 : 14_000);
 
-      const systemPrompt = sourceContext
-        ? `You are a helpful AI assistant. Answer the user's question based on the following sources. Cite specific sources when relevant. If the answer isn't in the sources, say so but still try to help.
+      const context = [
+        "You are a tutor helping someone through a course. Name the module or source an answer comes from.",
+        sourceContext &&
+          `The learner added these sources. Prefer them; if the answer isn't in them or the course, say so, then help anyway.\n\nSOURCES:\n${sourceContext}`,
+        open &&
+          (openText
+            ? `The learner is reading Module ${open.order}: "${open.title}". "This module" means this one.\n\nOPEN MODULE:\n${openText.slice(0, 12_000)}`
+            : `The learner is reading Module ${open.order}: "${open.title}", which is still being written. Say so if they ask about it.`),
+        outline && `OTHER MODULES:\n${outline}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      const style =
+        "\n\nAnswer plainly and briefly: at most 150 words unless asked for more. You may use short Markdown: paragraphs, bulleted or numbered lists, and bold for key terms. No headings, tables or emoji. When asked to quiz, ask one question at a time and wait for the answer.";
+      const history = earlier.length
+        ? `Conversation so far:\n${earlier.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.content}`).join("\n\n")}\n\nLearner's new message:\n`
+        : "";
 
-SOURCES:
-${sourceContext}`
-        : `You are a tutor helping someone through the course below. Answer briefly and plainly, and name the module that covers it when one does.
-
-COURSE:
-${lessons}`;
-      
-      const style = "Write plain text without Markdown, in at most 120 words unless asked for more.";
-      const reply = await generateText({ system: `${systemPrompt}\n\n${style}`, prompt: String(message).slice(0, 4000), maxTokens: 2000 });
-      const aiResponse = reply.replace(/\*\*/g, "").trim();
-      
-      // Save AI response
-      const aiMessage = await storage.createChatMessage({
-        userId: user.claims.sub,
-        notebookId,
-        role: "assistant",
-        content: aiResponse,
+      const reply = await generateText({
+        system: context + style,
+        prompt: history + message,
+        maxTokens: 2000,
+        signal: stopped.signal,
+        onText: (snapshot) => {
+          written = snapshot;
+          send("text", { text: snapshot });
+        },
       });
-      
-      res.json(aiMessage);
+      const saved = await storage.createChatMessage({ userId: user.claims.sub, notebookId, role: "assistant", content: reply.trim() });
+      send("done", { message: saved });
     } catch (error: any) {
-      console.error("Chat error:", error);
-      res.status(500).json({ error: error.message || "Failed to process chat" });
+      // A stopped answer keeps what was written so far.
+      if (stopped.signal.aborted && written.trim()) {
+        await storage.createChatMessage({ userId: user.claims.sub, notebookId, role: "assistant", content: written.trim() + STOPPED_MARK });
+      } else {
+        console.error("Chat error:", error);
+        send("error", { message: error?.message || "The answer could not be written." });
+      }
+    } finally {
+      res.end();
     }
   });
 

@@ -4,8 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { Layout } from "@/components/Layout";
 import { FocusTimer } from "@/components/FocusTimer";
-import { NotebookChat } from "@/components/NotebookChat";
-import { SourcesPanel } from "@/components/SourcesPanel";
+import { CoursePanel } from "@/components/CoursePanel";
 import {
   CourseBuildStatus,
   CourseFailedState,
@@ -64,6 +63,35 @@ export default function CourseView() {
   const [completedModules, setCompletedModules] = useState<Set<string>>(new Set());
   const [showChatPanel, setShowChatPanel] = useState(true);
   const [showMobileChat, setShowMobileChat] = useState(false);
+  // One assistant at a time: the side panel from 1024px, the sheet below that.
+  const [isDesktop, setIsDesktop] = useState(() => matchMedia("(min-width: 1024px)").matches);
+  useEffect(() => {
+    const query = matchMedia("(min-width: 1024px)");
+    const change = () => setIsDesktop(query.matches);
+    query.addEventListener("change", change);
+    return () => query.removeEventListener("change", change);
+  }, []);
+  // The phone sheet is modal: focus moves into it, Escape closes it, and focus returns to its button.
+  useEffect(() => {
+    if (!showMobileChat) return;
+    const opener = document.activeElement as HTMLElement | null;
+    const frame = setTimeout(() =>
+      document.querySelector<HTMLElement>('#assistant-sheet [role="tab"][tabindex="0"]')?.focus(),
+    );
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowMobileChat(false);
+    };
+    document.addEventListener("keydown", onKey);
+    // Everything behind the sheet is out of reach while it is open.
+    const behind = document.querySelector<HTMLElement>("[data-course-page]");
+    behind?.setAttribute("inert", "");
+    return () => {
+      clearTimeout(frame);
+      document.removeEventListener("keydown", onKey);
+      behind?.removeAttribute("inert");
+      opener?.focus();
+    };
+  }, [showMobileChat]);
   const [showCustomQuizForm, setShowCustomQuizForm] = useState(false);
   const [showNotesPanel, setShowNotesPanel] = useState(false);
   const moduleStartTime = useRef<number>(Date.now());
@@ -287,6 +315,15 @@ export default function CourseView() {
   const isGenerating = !courseFailed && (curriculum?.generating === true || modules.length === 0);
   const generationStartedAt = curriculum?.startedAt ?? course.createdAt;
   const moduleContent = currentModule?.content as any;
+  const panelProps = {
+    moduleId: currentModule?.id,
+    moduleLabel: currentModule ? `Module ${selectedModuleIndex + 1}` : undefined,
+    moduleTitle: currentModule?.title,
+    hasNextModule: selectedModuleIndex < modules.length - 1,
+    moduleCount: modules.length,
+    generating: isGenerating,
+    moduleReady: !!currentModule && !isModuleLoading(currentModule),
+  };
 
   const getFullContent = () => {
     if (!moduleContent) return "";
@@ -401,7 +438,7 @@ export default function CourseView() {
           </div>
         </aside>
 
-        <div className="flex-1 min-w-0 overflow-y-auto">
+        <div className="flex-1 min-w-0 overflow-y-auto" data-course-page>
           <div className="mx-auto w-full max-w-[38rem] px-4 sm:px-6 pt-6 pb-28 lg:py-10">
             <div className="flex items-center gap-2 mb-6 lg:mb-8">
               <div className="lg:hidden">{backLink}</div>
@@ -428,7 +465,7 @@ export default function CourseView() {
                   size="sm"
                   onClick={() => setShowMobileChat(true)}
                   className="gap-2 lg:hidden"
-                  aria-label="Open sources and chat"
+                  aria-label="Open the assistant"
                   data-testid="button-toggle-chat"
                 >
                   <MessageSquare className="w-4 h-4" strokeWidth={1.5} />
@@ -438,7 +475,7 @@ export default function CourseView() {
                   size="sm"
                   onClick={() => setShowChatPanel(!showChatPanel)}
                   className="hidden lg:inline-flex"
-                  aria-label={showChatPanel ? "Hide sources and chat" : "Show sources and chat"}
+                  aria-label={showChatPanel ? "Hide the assistant" : "Show the assistant"}
                   aria-pressed={showChatPanel}
                 >
                   <MessageSquare className="w-4 h-4" strokeWidth={1.5} />
@@ -834,7 +871,7 @@ export default function CourseView() {
 
         {/* Sources + chat: a side panel on large screens, a full-screen sheet below that */}
         <AnimatePresence>
-          {showChatPanel && courseId && (
+          {showChatPanel && courseId && isDesktop && (
             <motion.aside
               initial={{ opacity: 0, x: 24 }}
               animate={{ opacity: 1, x: 0 }}
@@ -842,18 +879,13 @@ export default function CourseView() {
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               className="hidden lg:flex w-[clamp(20rem,26vw,28rem)] shrink-0 flex-col border-l border-border bg-card"
             >
-              <div className="max-h-[38%] min-h-[9rem] flex flex-col border-b border-border overflow-hidden">
-                <SourcesPanel notebookId={courseId} />
-              </div>
-              <div className="flex-1 min-h-0">
-                <NotebookChat notebookId={courseId} />
-              </div>
+              <CoursePanel courseId={courseId} {...panelProps} />
             </motion.aside>
           )}
         </AnimatePresence>
 
         <AnimatePresence>
-          {showMobileChat && courseId && (
+          {showMobileChat && courseId && !isDesktop && (
             <motion.div
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
@@ -861,20 +893,11 @@ export default function CourseView() {
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               className="lg:hidden fixed inset-x-0 bottom-0 top-14 z-[60] flex flex-col bg-card"
               role="dialog"
-              aria-label="Sources and chat"
+              aria-modal="true"
+              aria-label="Assistant"
+              id="assistant-sheet"
             >
-              <div className="flex items-center justify-between px-4 h-12 border-b border-border shrink-0">
-                <span className="text-sm font-medium">Sources &amp; chat</span>
-                <Button variant="ghost" size="sm" onClick={() => setShowMobileChat(false)} aria-label="Close">
-                  <X className="w-4 h-4" strokeWidth={1.5} />
-                </Button>
-              </div>
-              <div className="max-h-[35%] flex flex-col border-b border-border overflow-hidden">
-                <SourcesPanel notebookId={courseId} />
-              </div>
-              <div className="flex-1 min-h-0">
-                <NotebookChat notebookId={courseId} />
-              </div>
+              <CoursePanel courseId={courseId} {...panelProps} onClose={() => setShowMobileChat(false)} />
             </motion.div>
           )}
         </AnimatePresence>
