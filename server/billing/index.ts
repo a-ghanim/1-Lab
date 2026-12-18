@@ -28,7 +28,7 @@ const env = () => (process.env.PADDLE_ENV === "production" ? "production" : "san
 
 export const billingConfigured = () =>
   !!process.env.PADDLE_API_KEY &&
-  !!process.env.PADDLE_WEBHOOK_SECRET &&
+  (!!process.env.PADDLE_WEBHOOK_SECRET || !!process.env.PADDLE_NOTIFICATION_SETTING_ID) &&
   !!process.env.PADDLE_PRICE_ID &&
   !!process.env.PADDLE_CLIENT_TOKEN;
 
@@ -130,6 +130,18 @@ export async function cancelSubscriptionsFor(id: string) {
   }
 }
 
+/**
+ * The webhook's signing secret. With PADDLE_NOTIFICATION_SETTING_ID set, it is read from Paddle with
+ * the API key (and kept), so nobody has to copy it by hand; otherwise PADDLE_WEBHOOK_SECRET is used.
+ */
+let secretCache: string | null = null;
+async function webhookSecret() {
+  const id = process.env.PADDLE_NOTIFICATION_SETTING_ID;
+  if (!id) return process.env.PADDLE_WEBHOOK_SECRET!.trim();
+  secretCache ??= (await paddle<{ endpoint_secret_key: string }>("GET", `/notification-settings/${id}`)).endpoint_secret_key;
+  return secretCache;
+}
+
 /** Checks Paddle-Signature ("ts=…;h1=…"): an HMAC-SHA256 of "ts:body" with the webhook's secret. */
 async function signatureValid(raw: string, header: string, secret: string) {
   const parts = Object.fromEntries(header.split(";").map((p) => p.split("=", 2) as [string, string]));
@@ -149,7 +161,11 @@ export function registerBillingWebhook(app: Express) {
   app.post("/api/billing/webhook", express.raw({ type: "*/*", limit: "1mb" }), async (req: Request, res: Response) => {
     if (!billingConfigured()) return res.status(503).json({ error: "Billing is not configured." });
     const raw = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : "";
-    if (!(await signatureValid(raw, req.get("paddle-signature") ?? "", process.env.PADDLE_WEBHOOK_SECRET!))) {
+    const secret = await webhookSecret();
+    const header = req.get("paddle-signature") ?? "";
+    if (!(await signatureValid(raw, header, secret))) {
+      // Enough to tell a wrong secret from a changed body, without logging either.
+      console.warn("Paddle webhook: bad signature", { bodyBytes: raw.length, secretLength: secret.length });
       return res.status(400).json({ error: "Bad signature" });
     }
     let event: { event_id: string; event_type: string; data: { id: string; subscription_id?: string | null } };
