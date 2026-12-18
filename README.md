@@ -22,6 +22,7 @@ AI-powered learning platform that turns any topic into a structured course with 
 - Course sharing via public links and completion certificates
 - Folders, bookmarks, and notes for organization
 - Light/dark theme
+- Field Archive (`/binder`): a WebGL ring binder of scrapbook pages, with page turning, a scrap tray, your own photos, orbit and fan views
 
 ## Getting Started
 

@@ -1,0 +1,1237 @@
+// The binder in WebGL: a brushed-metal cover on a hinge, ring-bound pages that bend as they turn,
+// and the modes that act on them (turn, stick, orbit, fan).
+
+import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import {
+  BinderStore,
+  GUT,
+  MARGIN,
+  PAGE_COUNT,
+  PAGE_H,
+  PAGE_W,
+  RING_R,
+  SECTION_START,
+  SIDE_COUNT,
+  TAB_OUT,
+  newId,
+  sectionOfSide,
+  type Scrap,
+} from "./model";
+import { PAPER } from "@/components/landing/PaperObjects";
+import { getDef } from "./scraps";
+import { RING_YS, SURFACE_H, SURFACE_W, Surface, hitTest, uvToSide, type Hit } from "./surface";
+
+export type Mode = "turn" | "stick" | "orbit";
+
+export interface EngineState {
+  mode: Mode;
+  closed: boolean;
+  fanned: boolean;
+  selectedId: string | null;
+  section: number;
+  canUndo: boolean;
+}
+
+export type ScrapOp = "rotL" | "rotR" | "smaller" | "larger" | "forward" | "backward" | "remove";
+
+// ---------- layout constants ----------
+
+const PIVOT_Z = 0.004;
+const DZ = 0.0026;
+const SEG = 44;
+const COVER_T = 0.016;
+const COVER_HINGE_X = -GUT;
+const COVER_RIGHT = GUT + PAGE_W + 0.05;
+const COVER_W = COVER_RIGHT - COVER_HINGE_X;
+const COVER_H = PAGE_H + 0.07;
+const COVER_CLOSED_Z = PIVOT_Z + RING_R + 0.012 + COVER_T / 2;
+const COVER_OPEN_Z = -COVER_T / 2;
+const COVER_PIVOT_Z = (COVER_CLOSED_Z + COVER_OPEN_Z) / 2;
+const COVER_D = (COVER_CLOSED_Z - COVER_OPEN_Z) / 2;
+const SPINE_X0 = -0.09;
+const PAGE_REACH = GUT + PAGE_W;
+const FOV = 28;
+
+const smooth = (t: number) => t * t * (3 - 2 * t);
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+
+// ---------- materials ----------
+
+function brushedMetal(size = 1024): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#8e9196";
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < size * 3; i++) {
+    const y = Math.random() * size;
+    const l = 105 + Math.random() * 110;
+    ctx.fillStyle = `rgba(${l},${l + 2},${l + 5},${0.05 + Math.random() * 0.12})`;
+    ctx.fillRect(Math.random() * size - size * 0.3, y, size * (0.2 + Math.random() * 0.9), 1 + Math.random() * 1.2);
+  }
+  const g = ctx.createRadialGradient(size * 0.35, size * 0.3, 0, size * 0.5, size * 0.5, size * 0.8);
+  g.addColorStop(0, "rgba(255,255,255,0.14)");
+  g.addColorStop(1, "rgba(0,0,0,0.2)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  return c;
+}
+
+function plateTexture(): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = 1024;
+  c.height = 220;
+  const ctx = c.getContext("2d")!;
+  ctx.drawImage(brushedMetal(512), 0, 0, 1024, 220);
+  ctx.fillStyle = "rgba(20,20,22,0.35)";
+  ctx.fillRect(0, 0, 1024, 220);
+  ctx.strokeStyle = "rgba(0,0,0,0.6)";
+  ctx.lineWidth = 6;
+  ctx.strokeRect(8, 8, 1008, 204);
+  // Debossed mark and title: a dark fill with a light lower lip.
+  const s = 4.2;
+  const mx = 90;
+  const my = 44;
+  const mark = (dx: number, dy: number, fill: string) => {
+    ctx.fillStyle = fill;
+    ctx.fillRect(mx + dx, my + dy, 32 * s, 32 * s);
+  };
+  mark(0, 2, "rgba(255,255,255,0.18)");
+  mark(0, 0, "#1d1d1f");
+  ctx.fillStyle = "#6c6e72";
+  ctx.fillRect(mx + 14 * s, my + 6 * s, 7 * s, 20 * s);
+  ctx.fillStyle = PAPER.vermilion;
+  ctx.beginPath();
+  ctx.moveTo(mx + 14 * s, my + 6 * s);
+  ctx.lineTo(mx + 14 * s, my + 13.5 * s);
+  ctx.lineTo(mx + 7.5 * s, my + 13.5 * s);
+  ctx.fill();
+  ctx.font = "700 92px Inter, sans-serif";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "rgba(255,255,255,0.2)";
+  ctx.fillText("FIELD ARCHIVE", 270, 113);
+  ctx.fillStyle = "#1b1b1d";
+  ctx.fillText("FIELD ARCHIVE", 270, 110);
+  return c;
+}
+
+function tagTexture(fill: string, text: string, textColor: string) {
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 200;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = fill;
+  ctx.fillRect(0, 0, 128, 200);
+  ctx.fillStyle = textColor;
+  ctx.font = "600 34px Inter, sans-serif";
+  ctx.save();
+  ctx.translate(70, 100);
+  ctx.rotate(Math.PI / 2);
+  ctx.textAlign = "center";
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// ---------- page geometry ----------
+
+function pageGeometry() {
+  const g = new THREE.PlaneGeometry(SURFACE_W, SURFACE_H, SEG, 1);
+  g.translate(SURFACE_W / 2 + GUT, 0, 0);
+  return g;
+}
+
+/** Bends a page lying along +x from the ring centre: `theta` turns it over, `bend` curls its free edge. */
+function bendGeometry(g: THREE.BufferGeometry, theta: number, bend: number, offset: number) {
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const ds = SURFACE_W / SEG;
+  const L = GUT + SURFACE_W;
+  let x = Math.cos(theta) * GUT;
+  let z = Math.sin(theta) * GUT;
+  let prevPhi = theta;
+  for (let i = 0; i <= SEG; i++) {
+    const s = GUT + i * ds;
+    const phi = theta - bend * Math.pow(s / L, 1.7);
+    if (i > 0) {
+      const mid = (phi + prevPhi) / 2;
+      x += Math.cos(mid) * ds;
+      z += Math.sin(mid) * ds;
+    }
+    prevPhi = phi;
+    const nx = -Math.sin(phi);
+    const nz = Math.cos(phi);
+    for (let row = 0; row < 2; row++) {
+      const idx = row * (SEG + 1) + i;
+      pos.setX(idx, x + nx * offset);
+      pos.setZ(idx, z + nz * offset);
+    }
+  }
+  pos.needsUpdate = true;
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  g.computeBoundingBox();
+}
+
+interface PageRig {
+  index: number;
+  geometry: THREE.BufferGeometry;
+  front: THREE.Mesh;
+  back: THREE.Mesh;
+  angle: number;
+  target: number;
+  vel: number;
+  dragging: boolean;
+  fanBend: number;
+}
+
+interface DragState {
+  kind: "cover" | "page" | "scrap" | "pan" | "orbit" | "none";
+  startX: number;
+  startY: number;
+  lastX: number;
+  lastY: number;
+  moved: boolean;
+  page?: PageRig;
+  pageDir?: 1 | -1;
+  scrapId?: string;
+  grab?: { dx: number; dy: number };
+  tab?: number | null;
+  sideHit?: number;
+}
+
+// ---------- the engine ----------
+
+export class BinderEngine {
+  readonly store: BinderStore;
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera: THREE.PerspectiveCamera;
+  private raycaster = new THREE.Raycaster();
+  private pages: PageRig[] = [];
+  private surfaces: Surface[] = [];
+  private textures: THREE.CanvasTexture[] = [];
+  private dirty = new Set<number>();
+  private coverPivot = new THREE.Group();
+  private coverAngle = 0;
+  private coverTarget = 0;
+  private coverVel = 0;
+  private coverDragging = false;
+  private spine: THREE.Mesh;
+  private pickables: THREE.Object3D[] = [];
+  private coverMeshes = new Set<THREE.Object3D>();
+  private mode: Mode = "turn";
+  private fanned = false;
+  private fanReturn = 0;
+  private selectedId: string | null = null;
+  private drag: DragState | null = null;
+  private raf = 0;
+  private last = performance.now();
+  private reduce: boolean;
+  private timers: number[] = [];
+  private disposed = false;
+  private insets = { top: 0, bottom: 0 };
+  // Camera: current values ease toward goals.
+  private cam = { az: 0, pol: Math.PI / 2, zoom: 1, panX: 0, panY: 0 };
+  private camGoal = { az: 0, pol: Math.PI / 2, zoom: 1, panX: 0, panY: 0 };
+  private disposables: { dispose(): void }[] = [];
+  private onState: (s: EngineState) => void;
+  private unsub: () => void;
+
+  constructor(
+    private host: HTMLElement,
+    opts: { onState: (s: EngineState) => void; reduceMotion: boolean },
+  ) {
+    this.onState = opts.onState;
+    this.reduce = opts.reduceMotion;
+    this.store = new BinderStore();
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.domElement.style.display = "block";
+    this.renderer.domElement.style.touchAction = "none";
+    host.appendChild(this.renderer.domElement);
+
+    this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 60);
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = env;
+    this.scene.environmentIntensity = 0.55;
+    pmrem.dispose();
+    this.disposables.push(env);
+
+    this.buildLights();
+    this.buildCovers();
+    this.spine = this.buildSpine();
+    this.buildRings();
+    this.buildPages();
+
+    this.unsub = this.store.subscribe((c) => {
+      if (c === "all") this.surfaces.forEach((s) => this.dirty.add(s.side));
+      else c.forEach((s) => this.dirty.add(s));
+      if (this.selectedId && !this.store.find(this.selectedId)) this.selectedId = null;
+      this.emit();
+    });
+
+    this.surfaces.forEach((s) => this.dirty.add(s.side));
+    this.flushSurfaces();
+
+    this.resize();
+    this.snapCamera();
+    this.bindEvents();
+    this.loop();
+    this.emit();
+  }
+
+  // ---------- scene building ----------
+
+  private buildLights() {
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2a2a, 0.55));
+    const key = new THREE.DirectionalLight(0xfff6ea, 2.1);
+    key.position.set(-2.2, 2.6, 5.2);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    const sc = key.shadow.camera;
+    sc.left = -2.2;
+    sc.right = 2.2;
+    sc.top = 1.8;
+    sc.bottom = -1.8;
+    sc.near = 1;
+    sc.far = 12;
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.012;
+    key.shadow.radius = 5;
+    this.scene.add(key);
+    const rim = new THREE.DirectionalLight(0xdfe8ff, 0.5);
+    rim.position.set(3, -1, 2);
+    this.scene.add(rim);
+
+    const catcher = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.ShadowMaterial({ opacity: 0.55 }));
+    catcher.position.z = -COVER_T - 0.02;
+    catcher.receiveShadow = true;
+    this.scene.add(catcher);
+    this.disposables.push(catcher.geometry, catcher.material as THREE.Material);
+  }
+
+  private metalMaterial() {
+    const tex = new THREE.CanvasTexture(brushedMetal());
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    const rough = new THREE.CanvasTexture(brushedMetal(512));
+    const m = new THREE.MeshStandardMaterial({ map: tex, roughnessMap: rough, metalness: 0.65, roughness: 0.5, color: 0xc4c7cc });
+    this.disposables.push(tex, rough, m);
+    return m;
+  }
+
+  private chrome() {
+    const m = new THREE.MeshStandardMaterial({ color: 0xd8dbe0, metalness: 1, roughness: 0.22 });
+    this.disposables.push(m);
+    return m;
+  }
+
+  private surfaceMaterial(side: number, mirrored: boolean, threeSide: THREE.Side) {
+    const tex = this.textures[side];
+    const m = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: threeSide, roughness: 0.88, metalness: 0 });
+    if (mirrored) {
+      // The same texture object can carry only one uv transform, so mirrored faces get their own copy.
+      const t = tex.clone();
+      t.repeat.x = -1;
+      t.offset.x = 1;
+      t.needsUpdate = true;
+      m.map = t;
+      this.mirrorTex.set(side, t);
+      this.disposables.push(t);
+    }
+    this.disposables.push(m);
+    return m;
+  }
+  private mirrorTex = new Map<number, THREE.Texture>();
+
+  private depthMaterial(map: THREE.Texture) {
+    const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.5 });
+    this.disposables.push(d);
+    return d;
+  }
+
+  private makeSurfaces() {
+    const ppu = Math.min(window.innerWidth, window.innerHeight) < 700 ? 560 : 820;
+    const aniso = this.renderer.capabilities.getMaxAnisotropy();
+    for (let side = 0; side < SIDE_COUNT; side++) {
+      const s = new Surface(side, ppu);
+      this.surfaces.push(s);
+      const t = new THREE.CanvasTexture(s.canvas);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = Math.min(8, aniso);
+      this.textures.push(t);
+      this.disposables.push(t);
+    }
+  }
+
+  private buildCovers() {
+    this.makeSurfaces();
+    const metal = this.metalMaterial();
+    const edge = new THREE.MeshStandardMaterial({ color: 0x3a3b3e, metalness: 0.3, roughness: 0.7 });
+    this.disposables.push(edge);
+    const chrome = this.chrome();
+
+    // Back cover, fixed.
+    const backGeo = new THREE.BoxGeometry(COVER_RIGHT - SPINE_X0, COVER_H, COVER_T);
+    const back = new THREE.Mesh(backGeo, [edge, edge, edge, edge, metal, metal]);
+    back.position.set((COVER_RIGHT + SPINE_X0) / 2, 0, -COVER_T / 2);
+    back.castShadow = back.receiveShadow = true;
+    this.scene.add(back);
+    this.disposables.push(backGeo);
+
+    const lining = pageGeometry();
+    const backIn = new THREE.Mesh(lining, this.surfaceMaterial(SIDE_COUNT - 1, false, THREE.FrontSide));
+    backIn.position.z = 0.0015;
+    backIn.receiveShadow = true;
+    backIn.userData.side = SIDE_COUNT - 1;
+    this.scene.add(backIn);
+    this.pickables.push(backIn);
+    this.disposables.push(lining);
+
+    // Front cover on its hinge.
+    this.coverPivot.position.set(COVER_HINGE_X, 0, COVER_PIVOT_Z);
+    this.scene.add(this.coverPivot);
+    const frontGeo = new THREE.BoxGeometry(COVER_W, COVER_H, COVER_T);
+    const front = new THREE.Mesh(frontGeo, [edge, edge, edge, edge, metal, metal]);
+    front.position.set(COVER_W / 2, 0, COVER_D);
+    front.castShadow = front.receiveShadow = true;
+    this.coverPivot.add(front);
+    this.disposables.push(frontGeo);
+    this.coverMeshes.add(front);
+    this.pickables.push(front);
+
+    const innerGeo = new THREE.PlaneGeometry(SURFACE_W, SURFACE_H);
+    innerGeo.translate(SURFACE_W / 2, 0, 0);
+    const inner = new THREE.Mesh(innerGeo, this.surfaceMaterial(0, true, THREE.BackSide));
+    inner.position.z = COVER_D - COVER_T / 2 - 0.0015;
+    inner.receiveShadow = true;
+    inner.userData.side = 0;
+    this.coverPivot.add(inner);
+    this.pickables.push(inner);
+    this.disposables.push(innerGeo);
+
+    const top = COVER_D + COVER_T / 2;
+    // Nameplate.
+    const plateTex = new THREE.CanvasTexture(plateTexture());
+    plateTex.colorSpace = THREE.SRGBColorSpace;
+    plateTex.anisotropy = 8;
+    const plateMat = new THREE.MeshStandardMaterial({ map: plateTex, metalness: 0.7, roughness: 0.45 });
+    const plateGeo = new THREE.BoxGeometry(0.56, 0.12, 0.008);
+    const plate = new THREE.Mesh(plateGeo, [edge, edge, edge, edge, plateMat, edge]);
+    plate.position.set(COVER_W * 0.55, COVER_H / 2 - 0.2, top + 0.004);
+    plate.castShadow = true;
+    this.coverPivot.add(plate);
+    this.disposables.push(plateTex, plateMat, plateGeo);
+    this.coverMeshes.add(plate);
+
+    // Rivets, hinges and the fold groove.
+    const rivetGeo = new THREE.CylinderGeometry(0.011, 0.012, 0.006, 20);
+    rivetGeo.rotateX(Math.PI / 2);
+    this.disposables.push(rivetGeo);
+    const rivets: [number, number][] = [
+      [0.035, COVER_H / 2 - 0.035],
+      [COVER_W - 0.035, COVER_H / 2 - 0.035],
+      [0.035, -COVER_H / 2 + 0.035],
+      [COVER_W - 0.035, -COVER_H / 2 + 0.035],
+      [COVER_W * 0.55 - 0.26, COVER_H / 2 - 0.2],
+      [COVER_W * 0.55 + 0.26, COVER_H / 2 - 0.2],
+    ];
+    rivets.forEach(([x, y]) => {
+      const r = new THREE.Mesh(rivetGeo, chrome);
+      r.position.set(x, y, top + (Math.abs(y - (COVER_H / 2 - 0.2)) < 0.01 ? 0.009 : 0.003));
+      this.coverPivot.add(r);
+    });
+    const grooveGeo = new THREE.BoxGeometry(0.006, COVER_H - 0.06, 0.002);
+    const groove = new THREE.Mesh(grooveGeo, edge);
+    groove.position.set(0.095, 0, top + 0.0005);
+    this.coverPivot.add(groove);
+    this.disposables.push(grooveGeo);
+    const hingeGeo = new THREE.BoxGeometry(0.075, 0.13, 0.012);
+    this.disposables.push(hingeGeo);
+    [0.32, -0.42].forEach((y) => {
+      const h = new THREE.Mesh(hingeGeo, chrome);
+      h.position.set(0.0, y, top + 0.004);
+      h.castShadow = true;
+      this.coverPivot.add(h);
+      [-0.03, 0.03].forEach((dy) => {
+        const r = new THREE.Mesh(rivetGeo, edge);
+        r.scale.setScalar(0.6);
+        r.position.set(0.015, y + dy, top + 0.011);
+        this.coverPivot.add(r);
+      });
+    });
+
+    // A wire strap across the cover with a bead and two tags on it.
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.05, 0.27, top + 0.012),
+      new THREE.Vector3(0.3, 0.2, top + 0.018),
+      new THREE.Vector3(0.65, 0.04, top + 0.016),
+      new THREE.Vector3(COVER_W - 0.004, -0.12, top + 0.004),
+    ]);
+    const wireGeo = new THREE.TubeGeometry(curve, 80, 0.0045, 8, false);
+    const wire = new THREE.Mesh(wireGeo, chrome);
+    wire.castShadow = true;
+    this.coverPivot.add(wire);
+    this.disposables.push(wireGeo);
+    const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.09, 0.02), chrome);
+    clasp.position.set(COVER_W - 0.004, -0.12, top + 0.002);
+    this.coverPivot.add(clasp);
+    this.disposables.push(clasp.geometry);
+    const bead = new THREE.Mesh(
+      new THREE.SphereGeometry(0.032, 32, 16),
+      new THREE.MeshPhysicalMaterial({ color: 0x2f6bff, roughness: 0.15, clearcoat: 1, metalness: 0 }),
+    );
+    bead.position.set(0.075, 0.21, top + 0.034);
+    bead.castShadow = true;
+    this.coverPivot.add(bead);
+    this.disposables.push(bead.geometry, bead.material as THREE.Material);
+    (
+      [
+        [PAPER.marigold, "01", PAPER.ink, 0.105, 0.19, -0.35],
+        [PAPER.vermilion, "A", PAPER.ink, 0.12, 0.2, -0.12],
+      ] as const
+    ).forEach(([fill, text, color, x, y, rot]) => {
+      const t = tagTexture(fill, text, color);
+      const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.8, side: THREE.DoubleSide });
+      const g = new THREE.PlaneGeometry(0.04, 0.065);
+      g.translate(0, -0.03, 0);
+      const tag = new THREE.Mesh(g, m);
+      tag.position.set(x, y, top + 0.02);
+      tag.rotation.z = rot;
+      tag.castShadow = true;
+      this.coverPivot.add(tag);
+      this.disposables.push(t, m, g);
+    });
+
+    // A black binder clip on the top edge.
+    const clipMat = new THREE.MeshStandardMaterial({ color: 0x151517, metalness: 0.4, roughness: 0.35 });
+    const clipGeo = new THREE.BoxGeometry(0.16, 0.07, 0.03);
+    const clip = new THREE.Mesh(clipGeo, clipMat);
+    clip.position.set(0.36, COVER_H / 2 - 0.005, COVER_D + 0.002);
+    clip.castShadow = true;
+    this.coverPivot.add(clip);
+    const handleGeo = new THREE.TorusGeometry(0.03, 0.0035, 8, 24, Math.PI);
+    [-0.05, 0.05].forEach((dx) => {
+      const h = new THREE.Mesh(handleGeo, chrome);
+      h.position.set(0.36 + dx, COVER_H / 2 + 0.03, COVER_D + 0.02);
+      h.castShadow = true;
+      this.coverPivot.add(h);
+    });
+    this.disposables.push(clipMat, clipGeo, handleGeo);
+  }
+
+  private buildSpine() {
+    const m = this.metalMaterial();
+    const g = new THREE.BoxGeometry(COVER_HINGE_X - SPINE_X0, COVER_H, 1);
+    g.translate(0, 0, 0.5);
+    const spine = new THREE.Mesh(g, m);
+    spine.position.set((COVER_HINGE_X + SPINE_X0) / 2, 0, -COVER_T);
+    spine.castShadow = true;
+    this.scene.add(spine);
+    this.disposables.push(g);
+    return spine;
+  }
+
+  private buildRings() {
+    const chrome = this.chrome();
+    const ringGeo = new THREE.TorusGeometry(RING_R, 0.0055, 10, 48, Math.PI);
+    ringGeo.rotateX(Math.PI / 2);
+    const baseGeo = new THREE.BoxGeometry(0.05, RING_YS[RING_YS.length - 1] - RING_YS[0] + 0.12, 0.006);
+    this.disposables.push(ringGeo, baseGeo);
+    const base = new THREE.Mesh(baseGeo, chrome);
+    base.position.set(0, PAGE_H / 2 - (RING_YS[0] + RING_YS[RING_YS.length - 1]) / 2, 0.003);
+    base.receiveShadow = true;
+    this.scene.add(base);
+    for (const ry of RING_YS) {
+      const ring = new THREE.Mesh(ringGeo, chrome);
+      ring.position.set(0, PAGE_H / 2 - ry, PIVOT_Z);
+      ring.castShadow = true;
+      this.scene.add(ring);
+    }
+  }
+
+  private buildPages() {
+    for (let i = 0; i < PAGE_COUNT; i++) {
+      const geometry = pageGeometry();
+      const frontSide = 1 + i * 2;
+      const backSide = 2 + i * 2;
+      const front = new THREE.Mesh(geometry, this.surfaceMaterial(frontSide, false, THREE.FrontSide));
+      const back = new THREE.Mesh(geometry, this.surfaceMaterial(backSide, true, THREE.BackSide));
+      front.customDepthMaterial = this.depthMaterial(this.textures[frontSide]);
+      front.castShadow = true;
+      front.receiveShadow = back.receiveShadow = true;
+      front.userData.side = frontSide;
+      back.userData.side = backSide;
+      front.position.z = back.position.z = PIVOT_Z;
+      this.scene.add(front, back);
+      this.pickables.push(front, back);
+      this.disposables.push(geometry);
+      const rig: PageRig = { index: i, geometry, front, back, angle: 0, target: 0, vel: 0, dragging: false, fanBend: 0 };
+      this.pages.push(rig);
+      this.applyPage(rig);
+    }
+  }
+
+  // ---------- per-frame state ----------
+
+  private pageOffset(rig: PageRig) {
+    const t = smooth(clamp(rig.angle / Math.PI, 0, 1));
+    const up = (PAGE_COUNT - rig.index) * DZ;
+    const down = (rig.index + 1) * DZ;
+    return up * (1 - t) - down * t;
+  }
+
+  private applyPage(rig: PageRig) {
+    const dragBend = rig.dragging ? -0.32 * Math.sin(rig.angle) * Math.sign(rig.vel || 1) : 0;
+    const swing = clamp(rig.vel * 0.07, -0.7, 0.7) * Math.sin(rig.angle);
+    const bend = (rig.dragging ? dragBend : swing) + rig.fanBend * Math.sin(rig.angle);
+    bendGeometry(rig.geometry, rig.angle, bend, this.pageOffset(rig));
+    // Only a lifted page casts a shadow; a flat one would only throw the outline of pieces on its hidden face.
+    rig.front.castShadow = rig.angle > 0.04 && rig.angle < Math.PI - 0.04;
+  }
+
+  private get turnedCount() {
+    return this.pages.filter((p) => p.target > Math.PI / 2).length;
+  }
+
+  private get coverOpen01() {
+    return clamp(this.coverAngle / Math.PI, 0, 1);
+  }
+
+  private step(dt: number) {
+    const k = this.reduce ? 1 : 1 - Math.exp(-dt * 14);
+    // Cover.
+    if (!this.coverDragging) {
+      if (this.reduce) {
+        this.coverAngle = this.coverTarget;
+        this.coverVel = 0;
+      } else {
+        const acc = (this.coverTarget - this.coverAngle) * 70 - this.coverVel * 15;
+        this.coverVel += acc * dt;
+        this.coverAngle += this.coverVel * dt;
+        if (Math.abs(this.coverTarget - this.coverAngle) < 0.0005 && Math.abs(this.coverVel) < 0.001) this.coverAngle = this.coverTarget;
+      }
+    } else {
+      this.coverAngle += (this.coverTarget - this.coverAngle) * k;
+    }
+    this.coverPivot.rotation.y = -this.coverAngle;
+    this.spine.scale.z = Math.max(0.001, (COVER_CLOSED_Z + COVER_T / 2 + COVER_T) * (1 - smooth(this.coverOpen01)));
+
+    // Pages.
+    for (const rig of this.pages) {
+      const before = rig.angle;
+      if (rig.dragging) {
+        rig.angle += (rig.target - rig.angle) * k;
+        rig.vel = (rig.angle - before) / Math.max(dt, 1e-3);
+      } else if (this.reduce) {
+        rig.angle = rig.target;
+        rig.vel = 0;
+      } else {
+        const acc = (rig.target - rig.angle) * 55 - rig.vel * 13;
+        rig.vel += acc * dt;
+        rig.angle += rig.vel * dt;
+        if (Math.abs(rig.target - rig.angle) < 0.0005 && Math.abs(rig.vel) < 0.002) {
+          rig.angle = rig.target;
+          rig.vel = 0;
+        }
+      }
+      const fanGoal = this.fanned ? 0.22 : 0;
+      rig.fanBend += (fanGoal - rig.fanBend) * k;
+      if (rig.angle !== before || rig.dragging || Math.abs(rig.fanBend - fanGoal) > 1e-4 || rig.vel !== 0) this.applyPage(rig);
+    }
+
+    // Camera.
+    const ck = this.reduce ? 1 : 1 - Math.exp(-dt * 7);
+    (Object.keys(this.cam) as (keyof typeof this.cam)[]).forEach((key) => {
+      this.cam[key] += (this.camGoal[key] - this.cam[key]) * ck;
+    });
+    this.placeCamera();
+  }
+
+  private contentBox() {
+    const o = smooth(this.coverOpen01);
+    const closedW = COVER_W + TAB_OUT + 0.08;
+    const openW = (GUT + PAGE_W + MARGIN) * 2 + 0.06;
+    const w = closedW + (openW - closedW) * o;
+    const h = COVER_H + 0.24;
+    const cx = COVER_HINGE_X + COVER_W / 2 + 0.03 + (0 - (COVER_HINGE_X + COVER_W / 2 + 0.03)) * o;
+    return { w, h, cx };
+  }
+
+  private placeCamera() {
+    const W = this.host.clientWidth || 1;
+    const H = this.host.clientHeight || 1;
+    const freeH = Math.max(120, H - this.insets.top - this.insets.bottom);
+    const box = this.contentBox();
+    const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+    const aspect = W / H;
+    const distH = (box.h / 2 / tan) * (H / freeH);
+    const distW = box.w / 2 / (tan * aspect);
+    // Seen from an angle, the near edge comes closer: step back a little so it stays in frame.
+    const tilt = Math.min(1, Math.abs(Math.sin(this.cam.az)) + Math.abs(Math.cos(this.cam.pol)));
+    const dist = (Math.max(distH, distW) * 1.06 * (1 + 0.3 * tilt)) / this.cam.zoom;
+    const target = new THREE.Vector3(box.cx + this.cam.panX, this.cam.panY, 0.04);
+    const { az, pol } = this.cam;
+    this.camera.position.set(
+      target.x + dist * Math.sin(pol) * Math.sin(az),
+      target.y + dist * Math.cos(pol),
+      target.z + dist * Math.sin(pol) * Math.cos(az),
+    );
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(target);
+    this.camera.setViewOffset(W, H, 0, (this.insets.bottom - this.insets.top) / 2, W, H);
+  }
+
+  private snapCamera() {
+    Object.assign(this.cam, this.camGoal);
+    this.placeCamera();
+  }
+
+  private flushSurfaces() {
+    if (!this.dirty.size) return;
+    for (const side of Array.from(this.dirty)) {
+      this.surfaces[side].draw(this.store.sides[side], this.mode === "stick" ? this.selectedId : null);
+      this.textures[side].needsUpdate = true;
+      const m = this.mirrorTex.get(side);
+      if (m) m.needsUpdate = true;
+    }
+    this.dirty.clear();
+  }
+
+  private loop = () => {
+    if (this.disposed) return;
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    this.step(dt);
+    this.flushSurfaces();
+    this.renderer.render(this.scene, this.camera);
+    this.raf = requestAnimationFrame(this.loop);
+  };
+
+  // ---------- picking ----------
+
+  private ndc(clientX: number, clientY: number) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+  }
+
+  /** The first surface under the pointer that is actually solid there (paper, tab or piece). */
+  private pick(clientX: number, clientY: number, onlySides?: number[]): { side: number; x: number; y: number; hit: Hit } | { cover: true } | null {
+    this.raycaster.setFromCamera(this.ndc(clientX, clientY), this.camera);
+    const hits = this.raycaster.intersectObjects(this.pickables, false);
+    for (const h of hits) {
+      if (this.coverMeshes.has(h.object)) {
+        if (onlySides) continue;
+        return { cover: true };
+      }
+      const side = h.object.userData.side as number | undefined;
+      if (side === undefined || !h.uv) continue;
+      if (onlySides && !onlySides.includes(side)) continue;
+      const { x, y } = uvToSide(side, h.uv.x, h.uv.y);
+      const hit = hitTest(side, this.store.sides[side], x, y);
+      if (hit) return { side, x, y, hit };
+    }
+    return null;
+  }
+
+  /** A point under the pointer on a flat plane at height z, in world units. */
+  private planePoint(clientX: number, clientY: number, z: number) {
+    this.raycaster.setFromCamera(this.ndc(clientX, clientY), this.camera);
+    const p = new THREE.Vector3();
+    return this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -z), p) ? p : null;
+  }
+
+  private visibleSides() {
+    const t = this.turnedCount;
+    return [t * 2, t * 2 + 1];
+  }
+
+  // ---------- events ----------
+
+  private bindEvents() {
+    const el = this.renderer.domElement;
+    el.addEventListener("pointerdown", this.onDown);
+    el.addEventListener("pointermove", this.onMove);
+    el.addEventListener("pointerup", this.onUp);
+    el.addEventListener("pointercancel", this.onUp);
+    el.addEventListener("wheel", this.onWheel, { passive: false });
+    window.addEventListener("resize", this.resize);
+  }
+
+  private onDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    this.renderer.domElement.setPointerCapture(e.pointerId);
+    const d: DragState = { kind: "none", startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
+    this.drag = d;
+
+    if (this.mode === "orbit" || this.fanned) {
+      d.kind = "orbit";
+      return;
+    }
+    const closed = this.coverTarget < Math.PI / 2;
+    if (closed) {
+      const p = this.pick(e.clientX, e.clientY);
+      d.kind = "cover";
+      d.tab = p && "hit" in p && p.hit.kind === "tab" ? p.hit.section : null;
+      this.coverDragging = true;
+      return;
+    }
+
+    if (this.mode === "stick") {
+      const p = this.pick(e.clientX, e.clientY, this.visibleSides());
+      if (p && "hit" in p && p.hit.kind === "scrap") {
+        const s = this.store.find(p.hit.id)!.scrap;
+        this.store.checkpoint();
+        this.select(p.hit.id);
+        d.kind = "scrap";
+        d.scrapId = p.hit.id;
+        d.grab = { dx: s.x - p.x, dy: s.y - p.y };
+        d.sideHit = p.side;
+      } else {
+        this.select(null);
+        d.kind = "pan";
+      }
+      return;
+    }
+
+    // Turn mode.
+    const p = this.pick(e.clientX, e.clientY);
+    if (!p || !("hit" in p)) {
+      d.kind = "none";
+      return;
+    }
+    if (p.hit.kind === "tab") {
+      d.tab = p.hit.section;
+      d.kind = "none";
+      return;
+    }
+    const t = this.turnedCount;
+    const right = p.side % 2 === 1;
+    if (right && t < PAGE_COUNT) {
+      d.kind = "page";
+      d.page = this.pages[t];
+      d.pageDir = 1;
+    } else if (!right && t > 0) {
+      d.kind = "page";
+      d.page = this.pages[t - 1];
+      d.pageDir = -1;
+    } else if (!right && t === 0) {
+      d.kind = "cover";
+      this.coverDragging = true;
+    }
+  };
+
+  private onMove = (e: PointerEvent) => {
+    const d = this.drag;
+    if (!d) return;
+    const dx = e.clientX - d.lastX;
+    const dy = e.clientY - d.lastY;
+    if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 5) d.moved = true;
+    d.lastX = e.clientX;
+    d.lastY = e.clientY;
+    if (!d.moved) return;
+
+    if (d.kind === "orbit") {
+      this.camGoal.az = clamp(this.camGoal.az - dx * 0.0045, -Math.PI * 0.95, Math.PI * 0.95);
+      this.camGoal.pol = clamp(this.camGoal.pol - dy * 0.0045, 0.25, Math.PI - 0.25);
+    } else if (d.kind === "cover") {
+      const pt = this.planePoint(e.clientX, e.clientY, COVER_CLOSED_Z);
+      if (pt) this.coverTarget = Math.acos(clamp((pt.x - COVER_HINGE_X) / COVER_W, -1, 1));
+    } else if (d.kind === "page" && d.page) {
+      const pt = this.planePoint(e.clientX, e.clientY, PIVOT_Z);
+      if (pt) {
+        d.page.dragging = true;
+        d.page.target = Math.acos(clamp(pt.x / PAGE_REACH, -1, 1));
+      }
+    } else if (d.kind === "scrap" && d.scrapId && d.grab) {
+      const p = this.pick(e.clientX, e.clientY, this.visibleSides());
+      const sides = this.visibleSides();
+      let side = d.sideHit!;
+      let x: number | null = null;
+      let y: number | null = null;
+      if (p && "side" in p) {
+        side = p.side;
+        x = p.x;
+        y = p.y;
+      } else {
+        // Off the paper: keep following on the side it was on.
+        const pt = this.planePoint(e.clientX, e.clientY, PIVOT_Z);
+        if (pt) {
+          const left = side === sides[0];
+          x = left ? pt.x + GUT + PAGE_W : pt.x - GUT;
+          y = PAGE_H / 2 - pt.y;
+        }
+      }
+      if (x === null || y === null) return;
+      if (side !== d.sideHit) {
+        this.store.moveToSide(d.scrapId, side);
+        d.sideHit = side;
+      }
+      this.store.update(d.scrapId, { x: clamp(x + d.grab.dx, -MARGIN, PAGE_W + MARGIN), y: clamp(y + d.grab.dy, -MARGIN, PAGE_H + MARGIN) });
+    } else if (d.kind === "pan") {
+      const H = this.host.clientHeight || 1;
+      const unitsPerPx = (2 * this.camera.position.distanceTo(new THREE.Vector3(this.cam.panX, this.cam.panY, 0)) * Math.tan(THREE.MathUtils.degToRad(FOV / 2))) / H;
+      this.camGoal.panX = clamp(this.camGoal.panX - dx * unitsPerPx, -1.6, 1.6);
+      this.camGoal.panY = clamp(this.camGoal.panY + dy * unitsPerPx, -1.2, 1.2);
+      this.cam.panX = this.camGoal.panX;
+      this.cam.panY = this.camGoal.panY;
+    }
+  };
+
+  private onUp = (e: PointerEvent) => {
+    const d = this.drag;
+    this.drag = null;
+    if (!d) return;
+    try {
+      this.renderer.domElement.releasePointerCapture(e.pointerId);
+    } catch {
+      // already released
+    }
+    if (d.kind === "cover") {
+      this.coverDragging = false;
+      if (!d.moved) {
+        if (d.tab !== null && d.tab !== undefined) this.goToSection(d.tab);
+        else this.coverTarget = this.coverTarget > Math.PI / 2 ? 0 : Math.PI;
+      } else {
+        this.coverTarget = this.coverTarget > Math.PI * 0.35 ? Math.PI : 0;
+      }
+      if (this.coverTarget === 0) this.camGoal.panX = this.camGoal.panY = 0;
+      this.emit();
+      return;
+    }
+    if (d.kind === "page" && d.page) {
+      const rig = d.page;
+      rig.dragging = false;
+      if (!d.moved) {
+        rig.target = d.pageDir === 1 ? Math.PI : 0;
+      } else {
+        const flick = rig.vel * (d.pageDir ?? 1);
+        const past = rig.target > Math.PI / 2;
+        rig.target = flick > 3 ? (d.pageDir === 1 ? Math.PI : 0) : flick < -3 ? (d.pageDir === 1 ? 0 : Math.PI) : past ? Math.PI : 0;
+      }
+      this.emit();
+      return;
+    }
+    if (d.kind === "none" && !d.moved && d.tab !== null && d.tab !== undefined) {
+      this.goToSection(d.tab);
+    }
+  };
+
+  private onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    const k = Math.exp(-e.deltaY * 0.0015);
+    this.camGoal.zoom = clamp(this.camGoal.zoom * k, 0.5, 4);
+  };
+
+  resize = () => {
+    const w = this.host.clientWidth;
+    const h = this.host.clientHeight;
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / Math.max(1, h);
+    this.camera.updateProjectionMatrix();
+    this.placeCamera();
+  };
+
+  // ---------- public controls ----------
+
+  private emit() {
+    this.onState({
+      mode: this.mode,
+      closed: this.coverTarget < Math.PI / 2,
+      fanned: this.fanned,
+      selectedId: this.mode === "stick" ? this.selectedId : null,
+      section: sectionOfSide(Math.min(SIDE_COUNT - 1, this.turnedCount * 2 + 1)),
+      canUndo: this.store.canUndo,
+    });
+  }
+
+  private later(fn: () => void, ms: number) {
+    if (this.reduce || ms <= 0) {
+      fn();
+      return;
+    }
+    this.timers.push(window.setTimeout(fn, ms));
+  }
+
+  private clearTimers() {
+    this.timers.forEach((t) => window.clearTimeout(t));
+    this.timers = [];
+  }
+
+  setReduceMotion(reduce: boolean) {
+    this.reduce = reduce;
+  }
+
+  /** Nudges the selected piece (keyboard). */
+  moveSelected(dx: number, dy: number) {
+    const hit = this.selectedId ? this.store.find(this.selectedId) : null;
+    if (!hit) return;
+    this.store.checkpoint();
+    this.store.update(hit.scrap.id, {
+      x: clamp(hit.scrap.x + dx, -MARGIN, PAGE_W + MARGIN),
+      y: clamp(hit.scrap.y + dy, -MARGIN, PAGE_H + MARGIN),
+    });
+  }
+
+  /** Selects the next piece on the open spread (keyboard). */
+  selectNext() {
+    if (this.mode !== "stick" || this.coverTarget < Math.PI / 2) return;
+    const all = this.visibleSides().flatMap((side) => [...this.store.sides[side]].sort((a, b) => a.z - b.z));
+    if (!all.length) return;
+    const i = all.findIndex((s) => s.id === this.selectedId);
+    this.select(all[(i + 1) % all.length].id);
+  }
+
+  setInsets(top: number, bottom: number) {
+    this.insets = { top, bottom };
+  }
+
+  setMode(mode: Mode) {
+    if (this.fanned) this.toggleFan();
+    this.mode = mode;
+    if (mode === "stick" && this.coverTarget < Math.PI / 2) this.open();
+    if (mode !== "stick") this.select(null);
+    this.surfaces.forEach((s) => this.dirty.add(s.side));
+    this.emit();
+  }
+
+  private select(id: string | null) {
+    const prev = this.selectedId ? this.store.find(this.selectedId) : null;
+    this.selectedId = id;
+    if (prev) this.dirty.add(prev.side);
+    const now = id ? this.store.find(id) : null;
+    if (now) this.dirty.add(now.side);
+    this.emit();
+  }
+
+  deselect() {
+    this.select(null);
+  }
+
+  open() {
+    this.coverTarget = Math.PI;
+    this.emit();
+  }
+
+  /** Turns pages until `count` are over, one after another. */
+  private turnTo(count: number, startDelay = 0) {
+    count = clamp(count, 0, PAGE_COUNT);
+    const forward = this.pages.filter((p, i) => i < count && p.target < Math.PI / 2);
+    const backward = this.pages.filter((p, i) => i >= count && p.target > Math.PI / 2).reverse();
+    forward.forEach((p, n) => this.later(() => (p.target = Math.PI), startDelay + n * 90));
+    backward.forEach((p, n) => this.later(() => (p.target = 0), startDelay + n * 90));
+    const total = startDelay + Math.max(forward.length, backward.length) * 90;
+    this.later(() => this.emit(), total + 10);
+    return total;
+  }
+
+  goToSection(k: number) {
+    this.clearTimers();
+    if (this.fanned) this.toggleFan();
+    const wasClosed = this.coverTarget < Math.PI / 2;
+    this.open();
+    this.turnTo(SECTION_START[k], wasClosed ? 350 : 0);
+  }
+
+  next() {
+    if (this.coverTarget < Math.PI / 2) return this.open();
+    this.turnTo(this.turnedCount + 1);
+  }
+
+  prev() {
+    if (this.coverTarget < Math.PI / 2) return;
+    if (this.turnedCount === 0) return this.close();
+    this.turnTo(this.turnedCount - 1);
+  }
+
+  close() {
+    this.clearTimers();
+    if (this.fanned) {
+      this.fanned = false;
+      this.camGoal.az = 0;
+      this.camGoal.pol = Math.PI / 2;
+    }
+    const wait = this.turnTo(0);
+    this.later(() => {
+      this.coverTarget = 0;
+      this.camGoal.panX = this.camGoal.panY = 0;
+      this.emit();
+    }, wait + 200);
+    this.select(null);
+    this.emit();
+  }
+
+  front() {
+    this.camGoal.az = 0;
+    this.camGoal.pol = Math.PI / 2;
+    this.camGoal.zoom = 1;
+    this.camGoal.panX = 0;
+    this.camGoal.panY = 0;
+  }
+
+  zoomBy(f: number) {
+    this.camGoal.zoom = clamp(this.camGoal.zoom * f, 0.5, 4);
+  }
+
+  toggleFan() {
+    this.clearTimers();
+    if (!this.fanned) {
+      this.fanReturn = this.turnedCount;
+      this.fanned = true;
+      this.select(null);
+      const wasClosed = this.coverTarget < Math.PI / 2;
+      this.open();
+      this.pages.forEach((p, i) => {
+        const a = Math.PI * (0.9 - (0.78 * i) / (PAGE_COUNT - 1));
+        this.later(() => (p.target = a), (wasClosed ? 350 : 0) + i * 60);
+      });
+      this.camGoal.az = 0.62;
+      this.camGoal.pol = 1.12;
+      this.camGoal.zoom = 0.78;
+      this.camGoal.panX = this.camGoal.panY = 0;
+    } else {
+      this.fanned = false;
+      this.pages.forEach((p, i) => (p.target = i < this.fanReturn ? Math.PI : 0));
+      this.front();
+    }
+    this.emit();
+  }
+
+  /** Lays a new piece where the pointer is, if it is over an open spread. */
+  dropScrap(kind: string, clientX: number, clientY: number): boolean {
+    if (this.coverTarget < Math.PI / 2 || this.fanned) return false;
+    const def = getDef(kind);
+    if (!def) return false;
+    const sides = this.visibleSides();
+    const p = this.pick(clientX, clientY, sides);
+    let side: number;
+    let x: number;
+    let y: number;
+    if (p && "side" in p) {
+      ({ side, x, y } = p);
+    } else {
+      const pt = this.planePoint(clientX, clientY, PIVOT_Z);
+      if (!pt || pt.y < -PAGE_H / 2 - MARGIN || pt.y > PAGE_H / 2 + MARGIN) return false;
+      if (pt.x < -(GUT + PAGE_W + MARGIN) || pt.x > GUT + PAGE_W + MARGIN) return false;
+      const left = pt.x < 0;
+      side = left ? sides[0] : sides[1];
+      x = left ? pt.x + GUT + PAGE_W : pt.x - GUT;
+      y = PAGE_H / 2 - pt.y;
+    }
+    this.store.checkpoint();
+    const scrap: Scrap = {
+      id: newId(),
+      kind,
+      x,
+      y,
+      rot: (Math.random() - 0.5) * 0.14,
+      scale: Math.min(1.1, 0.55 / Math.max(def.w, def.h)),
+      z: this.store.topZ(side) + 1,
+    };
+    this.store.add(side, scrap);
+    if (this.mode !== "stick") this.setMode("stick");
+    this.select(scrap.id);
+    return true;
+  }
+
+  /** Lays a new piece in the middle of the right-hand page (keyboard and tap). */
+  addToSpread(kind: string) {
+    const def = getDef(kind);
+    if (!def) return;
+    if (this.fanned) this.toggleFan();
+    if (this.coverTarget < Math.PI / 2) this.open();
+    const [l, r] = this.visibleSides();
+    const side = this.turnedCount >= PAGE_COUNT ? l : r;
+    this.store.checkpoint();
+    const scrap: Scrap = {
+      id: newId(),
+      kind,
+      x: 0.5 + (Math.random() - 0.5) * 0.2,
+      y: PAGE_H / 2 + (Math.random() - 0.5) * 0.2,
+      rot: (Math.random() - 0.5) * 0.14,
+      scale: Math.min(1.1, 0.55 / Math.max(def.w, def.h)),
+      z: this.store.topZ(side) + 1,
+    };
+    this.store.add(side, scrap);
+    if (this.mode !== "stick") this.setMode("stick");
+    this.select(scrap.id);
+  }
+
+  scrapOp(op: ScrapOp) {
+    const id = this.selectedId;
+    const hit = id ? this.store.find(id) : null;
+    if (!id || !hit) return;
+    this.store.checkpoint();
+    const s = hit.scrap;
+    switch (op) {
+      case "rotL":
+        this.store.update(id, { rot: s.rot - Math.PI / 24 });
+        break;
+      case "rotR":
+        this.store.update(id, { rot: s.rot + Math.PI / 24 });
+        break;
+      case "smaller":
+        this.store.update(id, { scale: clamp(s.scale / 1.1, 0.2, 3) });
+        break;
+      case "larger":
+        this.store.update(id, { scale: clamp(s.scale * 1.1, 0.2, 3) });
+        break;
+      case "forward":
+        this.store.restack(id, 1);
+        break;
+      case "backward":
+        this.store.restack(id, -1);
+        break;
+      case "remove":
+        this.selectedId = null;
+        this.store.remove(id);
+        break;
+    }
+    this.emit();
+  }
+
+  undo() {
+    this.store.undo();
+    this.emit();
+  }
+
+  reset() {
+    this.select(null);
+    this.store.reset();
+    this.emit();
+  }
+
+  /** Redraws every side, e.g. after fonts load or a photo is added. */
+  redrawAll() {
+    this.surfaces.forEach((s) => this.dirty.add(s.side));
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    this.clearTimers();
+    this.unsub();
+    const el = this.renderer.domElement;
+    el.removeEventListener("pointerdown", this.onDown);
+    el.removeEventListener("pointermove", this.onMove);
+    el.removeEventListener("pointerup", this.onUp);
+    el.removeEventListener("pointercancel", this.onUp);
+    el.removeEventListener("wheel", this.onWheel);
+    window.removeEventListener("resize", this.resize);
+    this.disposables.forEach((d) => d.dispose());
+    this.renderer.dispose();
+    el.remove();
+  }
+}
