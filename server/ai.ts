@@ -1,13 +1,15 @@
 import Anthropic from "@anthropic-ai/sdk";
 
-/** Text generation on Claude. The key is the AI_API_KEY secret. */
+/**
+ * Text generation on Claude. The key is the AI_API_KEY secret.
+ * Haiku writes everything; Sonnet checks each lesson's facts before it is saved.
+ */
 
-const MODEL = "claude-sonnet-5-5";
+/** "write" is for long lesson text, "quick" for short answers, "check" for fact-checking. */
+export type Tier = "write" | "quick" | "check";
 
-/** "write" is for long lesson text, "quick" for short answers where latency matters. */
-export type Tier = "write" | "quick";
-
-const EFFORT = { write: "medium", quick: "low" } as const;
+const MODEL = { write: "claude-haiku-5-5", quick: "claude-haiku-5-5", check: "claude-sonnet-5-5" } as const;
+const EFFORT = { write: "medium", quick: "low", check: "medium" } as const;
 
 const TIMEOUT_MS = 180_000;
 
@@ -36,21 +38,28 @@ export async function generateText({
   if (!aiConfigured()) throw new Error("AI service not configured");
   client ??= new Anthropic({ apiKey: process.env.AI_API_KEY });
 
-  const stream = client.beta.messages.stream(
-    {
-      model: MODEL,
-      max_tokens: maxTokens,
-      // These are single-shot writing tasks, so thinking is off for speed.
-      thinking: { type: "between_tools" },
-      output_config: { effort: EFFORT[tier] },
-      // On a safety decline, the API re-runs the request on a fallback model.
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      system,
-      messages: [{ role: "user", content: prompt }],
-    },
-    { signal: AbortSignal.timeout(TIMEOUT_MS) },
-  );
+  const request = {
+    max_tokens: maxTokens,
+    output_config: { effort: EFFORT[tier] },
+    system,
+    messages: [{ role: "user" as const, content: prompt }],
+  };
+  const options = { signal: AbortSignal.timeout(TIMEOUT_MS) };
+  // These are single-shot tasks, so thinking is off for speed. Haiku has no server-side
+  // fallback; on Sonnet a safety decline is re-run on a fallback model.
+  const stream =
+    tier === "check"
+      ? client.beta.messages.stream(
+          {
+            ...request,
+            model: MODEL.check,
+            thinking: { type: "between_tools" },
+            betas: ["server-side-fallback-2026-07-01"],
+            fallbacks: "default",
+          },
+          options,
+        )
+      : client.beta.messages.stream({ ...request, model: MODEL[tier], thinking: { type: "disabled" } }, options);
   if (onText) stream.on("text", (_delta, snapshot) => onText(snapshot));
 
   let message;

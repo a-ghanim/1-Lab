@@ -56,6 +56,66 @@ Rules:
 3. Content should be comprehensive like a university textbook
 4. Include practical examples and real-world applications`;
 
+const FACT_CHECK_PROMPT = `You are a meticulous fact-checker for course material. You receive one module of a course as JSON. Check every factual claim: names, dates, places, numbers, attributions, quotations, definitions, formulas and causal claims. In each quiz, check that the correct answer really is correct, that every other option really is wrong, and that the explanation is accurate.
+
+Only report errors you are confident about. Do not report style, emphasis, omissions or matters of interpretation.
+
+Return ONLY this JSON, no markdown:
+{ "fixes": [{ "find": "exact wrong text, copied character for character from the module", "replace": "corrected text" }], "dropQuizzes": [] }
+
+Each "find" must be a phrase of several words that appears only once in the module (a quiz option and its correctAnswer count as one place), never a bare name or date. A fix is skipped if its text appears anywhere else. Put in "dropQuizzes" the 0-based index of any quiz that cannot be fixed with a small edit. If everything is correct, return { "fixes": [], "dropQuizzes": [] }.`;
+
+/** Every string inside a JSON value. */
+function stringsIn(value: any): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(stringsIn);
+  if (value && typeof value === "object") return Object.values(value).flatMap(stringsIn);
+  return [];
+}
+
+/** Replaces text in every string inside a JSON value. */
+function replaceEverywhere(value: any, find: string, replace: string): any {
+  if (typeof value === "string") return value.split(find).join(replace);
+  if (Array.isArray(value)) return value.map((item) => replaceEverywhere(item, find, replace));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, replaceEverywhere(item, find, replace)]));
+  }
+  return value;
+}
+
+// Haiku writes the module; Sonnet checks its facts before anyone sees the saved version.
+async function factCheck(courseTitle: string, moduleTitle: string, written: any) {
+  const module = { content: written.content, quizzes: written.quizzes };
+  const report = await generateJson({
+    system: FACT_CHECK_PROMPT,
+    prompt: `Course: "${courseTitle}"\nModule: "${moduleTitle}"\n\n${JSON.stringify(module)}`,
+    tier: "check",
+    maxTokens: 4000,
+  });
+
+  let checked: any = module;
+  const fixes = Array.isArray(report?.fixes) ? report.fixes : [];
+  let applied = 0;
+  for (const fix of fixes) {
+    if (typeof fix?.find !== "string" || typeof fix?.replace !== "string" || !fix.find.trim()) continue;
+    // A quiz's correctAnswer repeats one of its options, so it is not counted as a second place.
+    const places = stringsIn({
+      content: checked.content,
+      quizzes: (checked.quizzes ?? []).map(({ correctAnswer, ...quiz }: any) => quiz),
+    }).reduce((count, text) => count + text.split(fix.find).length - 1, 0);
+    if (places !== 1) {
+      console.warn(`fact-check skipped a fix found in ${places} places:`, JSON.stringify(fix));
+      continue;
+    }
+    checked = replaceEverywhere(checked, fix.find, fix.replace);
+    applied++;
+  }
+  const drop = new Set(Array.isArray(report?.dropQuizzes) ? report.dropQuizzes : []);
+  if (Array.isArray(checked.quizzes)) checked.quizzes = checked.quizzes.filter((_: any, i: number) => !drop.has(i));
+  console.log(`fact-check "${moduleTitle}": ${applied} of ${fixes.length} fixes applied, ${drop.size} quizzes dropped`, JSON.stringify(fixes));
+  return { ...written, content: checked.content, quizzes: checked.quizzes };
+}
+
 type GenerationEvent = (type: string, data: Record<string, unknown>) => void;
 
 // Typical length of a full module reply (lesson JSON plus quizzes).
@@ -138,6 +198,7 @@ Return ONLY valid JSON.`,
   } finally {
     await progress.close();
   }
+  content = await factCheck(courseTitle, module.title, content);
 
   const [existingQuizzes, existingResources] = await Promise.all([
     storage.getQuizzesByModule(module.id),
