@@ -344,7 +344,7 @@ export type InsertCertificate = Omit<typeof certificates.$inferInsert, "id" | "c
 export type CustomQuiz = typeof customQuizzes.$inferSelect;
 export type InsertCustomQuiz = Omit<typeof customQuizzes.$inferInsert, "id" | "createdAt">;
 
-// Daily AI allowance per visitor and for the whole demo (server/limits.ts)
+// Daily allowances per account, per guest address, and for all guests together (server/limits.ts)
 export const usage = sqliteTable("usage", {
   day: text("day").notNull(),
   scope: text("scope").notNull(),
