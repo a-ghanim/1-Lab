@@ -9,25 +9,38 @@ import {
   Clock, 
   Target,
   Zap,
-  X
+  X,
+  Check,
 } from "lucide-react";
 
 interface FocusTimerProps {
   courseId?: string;
   moduleId?: string;
   onSessionEnd?: (durationMinutes: number) => void;
+  /** A one-line control that sits in a page's own layout, instead of the floating button. */
+  inline?: boolean;
+  /** With inline: render nothing unless a session is running (a reminder elsewhere on the page). */
+  onlyWhenActive?: boolean;
 }
 
-export function FocusTimer({ courseId, moduleId, onSessionEnd }: FocusTimerProps) {
+export function FocusTimer({ courseId, moduleId, onSessionEnd, inline, onlyWhenActive }: FocusTimerProps) {
   const queryClient = useQueryClient();
   const [isOpen, setIsOpen] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [savedMinutes, setSavedMinutes] = useState<number | null>(null);
+  useEffect(() => {
+    if (savedMinutes === null) return;
+    const t = setTimeout(() => setSavedMinutes(null), 4000);
+    return () => clearTimeout(t);
+  }, [savedMinutes]);
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
   const startTimeRef = useRef<number | null>(null);
+  // The session just stopped, so a stale cached copy of it can't bring the timer back.
+  const endedRef = useRef<string | null>(null);
 
-  const { data: activeSession } = useQuery({
+  const { data: activeSession, isLoading: checkingSession } = useQuery({
     queryKey: ["/api/study-session/active"],
     queryFn: async () => {
       const res = await fetch("/api/study-session/active", { credentials: "include" });
@@ -37,16 +50,6 @@ export function FocusTimer({ courseId, moduleId, onSessionEnd }: FocusTimerProps
     refetchOnWindowFocus: false,
   });
 
-  useEffect(() => {
-    if (activeSession?.id && !sessionId) {
-      setSessionId(activeSession.id);
-      const startedAt = new Date(activeSession.startedAt).getTime();
-      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
-      setElapsedSeconds(elapsed);
-      setIsRunning(true);
-      startTimeRef.current = startedAt;
-    }
-  }, [activeSession, sessionId]);
 
   useEffect(() => {
     if (isRunning && !intervalRef.current) {
@@ -80,11 +83,14 @@ export function FocusTimer({ courseId, moduleId, onSessionEnd }: FocusTimerProps
       return res.json();
     },
     onSuccess: (data) => {
+      // The cache must hold the new session at once, or the sync effect reads "none" and stops it.
+      queryClient.setQueryData(["/api/study-session/active"], data);
       setSessionId(data.id);
       startTimeRef.current = Date.now();
       setElapsedSeconds(0);
       setIsRunning(true);
       queryClient.invalidateQueries({ queryKey: ["/api/streak"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/study-session/active"] });
     },
   });
 
@@ -100,14 +106,36 @@ export function FocusTimer({ courseId, moduleId, onSessionEnd }: FocusTimerProps
       return res.json();
     },
     onSuccess: (_, durationMinutes) => {
+      endedRef.current = sessionId;
+      queryClient.setQueryData(["/api/study-session/active"], null);
       setIsRunning(false);
       setSessionId(null);
+      setElapsedSeconds(0);
       startTimeRef.current = null;
       queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
       queryClient.invalidateQueries({ queryKey: ["/api/study-session/active"] });
+      setSavedMinutes(durationMinutes);
       onSessionEnd?.(durationMinutes);
     },
   });
+
+  // Pick up a session that is already running (another tab, or the other copy of this control),
+  // and drop one that has ended elsewhere.
+  useEffect(() => {
+    if (endSession.isPending || startSession.isPending) return;
+    if (activeSession?.id && !sessionId && endedRef.current !== activeSession.id) {
+      setSessionId(activeSession.id);
+      const startedAt = new Date(activeSession.startedAt).getTime();
+      setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
+      setIsRunning(true);
+      startTimeRef.current = startedAt;
+    } else if (activeSession === null && sessionId) {
+      setSessionId(null);
+      setIsRunning(false);
+      setElapsedSeconds(0);
+      startTimeRef.current = null;
+    }
+  }, [activeSession, sessionId, endSession.isPending, startSession.isPending]);
 
   const handleStart = () => {
     startSession.mutate();
@@ -124,7 +152,6 @@ export function FocusTimer({ courseId, moduleId, onSessionEnd }: FocusTimerProps
   const handleStop = () => {
     const durationMinutes = Math.round(elapsedSeconds / 60);
     endSession.mutate(durationMinutes);
-    setElapsedSeconds(0);
   };
 
   const formatTime = (seconds: number) => {
@@ -137,6 +164,47 @@ export function FocusTimer({ courseId, moduleId, onSessionEnd }: FocusTimerProps
     }
     return `${mins}:${secs.toString().padStart(2, "0")}`;
   };
+
+  if (inline) {
+    const active = isRunning || !!sessionId;
+    if (onlyWhenActive && !active) return null;
+    return (
+      <div className="flex items-center justify-between gap-3 min-h-8 text-sm">
+        {checkingSession ? null : active ? (
+          <>
+            <span className="flex items-center gap-2">
+              <Clock className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+              Focusing ·{" "}
+              <span role="timer" aria-live="off" className="tabular-nums">{formatTime(elapsedSeconds)}</span>
+            </span>
+            <Button variant="outline" size="sm" className="h-8" onClick={handleStop} disabled={endSession.isPending}>
+              {endSession.isPending ? "Stopping…" : "Stop"}
+            </Button>
+          </>
+        ) : (
+          <button
+            onClick={handleStart}
+            disabled={startSession.isPending}
+            className="flex items-center gap-2 min-h-8 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50 focus-visible:outline focus-visible:outline-1 focus-visible:outline-foreground"
+          >
+            <Clock className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+            Start a focus timer
+          </button>
+        )}
+        {!onlyWhenActive && (
+          <span role="status" className="text-xs text-muted-foreground flex items-center gap-1">
+            {savedMinutes !== null && !active && (
+              <>
+                <Check className="w-3 h-3" strokeWidth={2} aria-hidden="true" />
+                {savedMinutes < 1 ? "Saved, under a minute" : `Saved ${savedMinutes} min`}
+              </>
+            )}
+            {endSession.isError && !endSession.isPending && "Couldn't stop. Try again."}
+          </span>
+        )}
+      </div>
+    );
+  }
 
   if (!isOpen && !isRunning) {
     return (

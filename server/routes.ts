@@ -198,7 +198,12 @@ Return ONLY valid JSON.`,
   } finally {
     await progress.close();
   }
-  content = await factCheck(courseTitle, module.title, content);
+  // The check improves a lesson; it is never a reason to lose one. If it fails, keep what was written.
+  try {
+    content = await factCheck(courseTitle, module.title, content);
+  } catch (error) {
+    console.error("Fact-check skipped:", error);
+  }
 
   const [existingQuizzes, existingResources] = await Promise.all([
     storage.getQuizzesByModule(module.id),
@@ -532,7 +537,15 @@ export async function registerRoutes(app: Express) {
     if (!course || course.userId !== user.claims.sub) {
       return res.status(404).json({ error: "Course not found" });
     }
-    if (!(course.curriculum as any)?.failed) {
+    // Failed, or stalled: no modules, not writing, started over three minutes ago (the page offers
+    // a retry for both).
+    const curriculum = course.curriculum as any;
+    const startedMs = new Date(curriculum?.startedAt ?? course.createdAt ?? Date.now()).getTime();
+    const stalled =
+      curriculum?.generating !== true &&
+      Date.now() - startedMs > 3 * 60 * 1000 &&
+      (await storage.getModulesByCourse(course.id)).length === 0;
+    if (!curriculum?.failed && !stalled) {
       return res.status(409).json({ error: "Course is not in a failed state" });
     }
     if (!aiConfigured()) {
@@ -1268,6 +1281,29 @@ ${contentText}`;
   });
 
   // Shared courses
+  // The course's current link, if it has one, so the dialog shows it instead of making another.
+  app.get("/api/courses/:id/share-status", isAuthenticated, owns("course"), async (req: Request, res: Response) => {
+    try {
+      const shares = await storage.getSharedCoursesForCourse(req.params.id as string);
+      res.json(shares[0] ?? null);
+    } catch (error) {
+      console.error("Share status error:", error);
+      res.status(500).json({ error: "Couldn't check the share link" });
+    }
+  });
+
+  // Stop sharing: every link to the course stops working.
+  app.delete("/api/courses/:id/share", isAuthenticated, owns("course"), async (req: Request, res: Response) => {
+    try {
+      const shares = await storage.getSharedCoursesForCourse(req.params.id as string);
+      for (const share of shares) await storage.deleteSharedCourse(share.id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Stop sharing error:", error);
+      res.status(500).json({ error: "Couldn't stop sharing" });
+    }
+  });
+
   app.post("/api/courses/:id/share", isAuthenticated, owns("course"), async (req: Request, res: Response) => {
     try {
       const user = req.user as any;
@@ -1282,8 +1318,9 @@ ${contentText}`;
         return res.status(403).json({ error: "Not authorized to share this course" });
       }
       
-      const sharedCourse = await storage.createSharedCourse(courseId, user.claims.sub);
-      res.json(sharedCourse);
+      // One link per course: sharing again returns the link already out there.
+      const [existing] = await storage.getSharedCoursesForCourse(courseId);
+      res.json(existing ?? (await storage.createSharedCourse(courseId, user.claims.sub)));
     } catch (error) {
       console.error("Share course error:", error);
       res.status(500).json({ error: "Failed to share course" });
@@ -1304,7 +1341,25 @@ ${contentText}`;
       
       const modules = await storage.getModulesByCourse(course.id);
       
-      res.json({ sharedCourse, course, modules });
+      // Only what the reader's page shows: no owner id, no prompt.
+      res.json({
+        sharedCourse: { shareCode: sharedCourse.shareCode, createdAt: sharedCourse.createdAt },
+        course: {
+          id: course.id,
+          title: course.title,
+          description: course.description,
+          estimatedHours: course.estimatedHours,
+          totalModules: course.totalModules,
+        },
+        modules: modules.map((m) => ({
+          id: m.id,
+          title: m.title,
+          description: m.description,
+          order: m.order,
+          content: m.content,
+          estimatedMinutes: m.estimatedMinutes,
+        })),
+      });
     } catch (error) {
       console.error("Get shared course error:", error);
       res.status(500).json({ error: "Failed to fetch shared course" });

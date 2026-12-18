@@ -52,6 +52,7 @@ export function Layout({ children, showNav = true, wide = false }: LayoutProps) 
               <div className="flex items-center gap-2">
                 <button
                   onClick={toggleTheme}
+                  aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
                   className="p-2 hover:bg-muted transition-colors"
                   data-testid="button-theme-toggle"
                 >
@@ -66,6 +67,7 @@ export function Layout({ children, showNav = true, wide = false }: LayoutProps) 
                   <DropdownMenuTrigger asChild>
                     <button 
                       className="flex items-center gap-2 p-1 hover:bg-muted transition-colors"
+                      aria-label="Account menu"
                       data-testid="button-user-menu"
                     >
                       <div className="w-7 h-7 bg-muted flex items-center justify-center overflow-hidden">

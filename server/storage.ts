@@ -180,6 +180,7 @@ export interface IStorage {
   getSharedCourse(shareCode: string): Promise<SharedCourse | undefined>;
   createSharedCourse(courseId: string, userId: string): Promise<SharedCourse>;
   deleteSharedCourse(id: string): Promise<void>;
+  getSharedCoursesForCourse(courseId: string): Promise<SharedCourse[]>;
   
   // Certificates
   getCertificate(userId: string, courseId: string): Promise<Certificate | undefined>;
@@ -925,6 +926,10 @@ export class DatabaseStorage implements IStorage {
 
   async deleteSharedCourse(id: string): Promise<void> {
     await db.delete(sharedCourses).where(eq(sharedCourses.id, id));
+  }
+
+  async getSharedCoursesForCourse(courseId: string): Promise<SharedCourse[]> {
+    return db.select().from(sharedCourses).where(eq(sharedCourses.courseId, courseId));
   }
 
   // Certificates

@@ -5,9 +5,11 @@ import { Play, Pause, RotateCcw, Volume2, VolumeX } from "lucide-react";
 interface AudioPlayerProps {
   content: string;
   title?: string;
+  /** Start speaking as soon as the player appears (it is opened by a click). */
+  autoPlay?: boolean;
 }
 
-export function AudioPlayer({ content, title }: AudioPlayerProps) {
+export function AudioPlayer({ content, title, autoPlay }: AudioPlayerProps) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const [speed, setSpeed] = useState(1);
@@ -37,7 +39,7 @@ export function AudioPlayer({ content, title }: AudioPlayerProps) {
     const sentences = content.match(/[^.!?]+[.!?]+/g) || [content];
     textChunksRef.current = sentences;
     return () => {
-      window.speechSynthesis.cancel();
+      window.speechSynthesis?.cancel();
     };
   }, [content]);
 
@@ -77,7 +79,7 @@ export function AudioPlayer({ content, title }: AudioPlayerProps) {
 
   const togglePlay = () => {
     if (isPlaying) {
-      window.speechSynthesis.cancel();
+      window.speechSynthesis?.cancel();
       setIsPlaying(false);
       isPlayingRef.current = false;
     } else {
@@ -88,7 +90,7 @@ export function AudioPlayer({ content, title }: AudioPlayerProps) {
   };
 
   const restart = () => {
-    window.speechSynthesis.cancel();
+    window.speechSynthesis?.cancel();
     currentChunkRef.current = 0;
     setProgress(0);
     setIsPlaying(true);
@@ -104,7 +106,7 @@ export function AudioPlayer({ content, title }: AudioPlayerProps) {
     speedRef.current = newSpeed;
     
     if (isPlaying) {
-      window.speechSynthesis.cancel();
+      window.speechSynthesis?.cancel();
       speakChunk(currentChunkRef.current);
     }
   };
@@ -115,18 +117,24 @@ export function AudioPlayer({ content, title }: AudioPlayerProps) {
     isMutedRef.current = newMuted;
   };
 
-  const estimatedMinutes = Math.ceil(content.split(' ').length / (150 * speed));
+  useEffect(() => {
+    if (autoPlay) togglePlay();
+    // Only when the player first appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
 
   return (
     <motion.div 
       initial={{ opacity: 0, y: -10 }}
       animate={{ opacity: 1, y: 0 }}
-      className="flex items-center gap-4 p-4 bg-card border border-border"
+      className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4 bg-card border border-border"
     >
       <button
         onClick={togglePlay}
         className="w-10 h-10 flex items-center justify-center bg-foreground text-background hover:bg-foreground/90 transition-colors"
         data-testid="button-audio-play"
+        aria-label={isPlaying ? "Pause" : "Play"}
       >
         {isPlaying ? (
           <Pause className="w-4 h-4" fill="currentColor" />
@@ -135,17 +143,14 @@ export function AudioPlayer({ content, title }: AudioPlayerProps) {
         )}
       </button>
 
-      <div className="flex-1 min-w-0">
+      <div className="flex-1 min-w-[9rem]">
         <div className="flex items-center gap-3 mb-1.5">
           <span className="text-sm font-medium truncate">
             {title || "Listen to this lesson"}
           </span>
-          <span className="text-xs text-muted-foreground shrink-0">
-            ~{estimatedMinutes} min
-          </span>
         </div>
         
-        <div className="relative h-1 bg-muted overflow-hidden">
+        <div className="relative h-1 bg-muted overflow-hidden" aria-hidden="true">
           <motion.div 
             className="absolute inset-y-0 left-0 bg-foreground"
             initial={{ width: 0 }}
@@ -160,6 +165,7 @@ export function AudioPlayer({ content, title }: AudioPlayerProps) {
           onClick={restart}
           className="p-2 hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
           data-testid="button-audio-restart"
+          aria-label="Start again"
         >
           <RotateCcw className="w-4 h-4" strokeWidth={1.5} />
         </button>
@@ -168,6 +174,7 @@ export function AudioPlayer({ content, title }: AudioPlayerProps) {
           onClick={toggleMute}
           className="p-2 hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
           data-testid="button-audio-mute"
+          aria-label={isMuted ? "Unmute" : "Mute"}
         >
           {isMuted ? (
             <VolumeX className="w-4 h-4" strokeWidth={1.5} />
@@ -180,6 +187,7 @@ export function AudioPlayer({ content, title }: AudioPlayerProps) {
           onClick={cycleSpeed}
           className="px-2 py-1 text-xs font-medium bg-muted hover:bg-muted/80 transition-colors min-w-[3rem]"
           data-testid="button-audio-speed"
+          aria-label={`Playback speed ${speed}x`}
         >
           {speed}x
         </button>

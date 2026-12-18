@@ -86,7 +86,10 @@ export async function generateText({
 
 /** Parses JSON out of a model reply, tolerating code fences or stray prose around it. */
 export function parseJsonReply<T = any>(text: string): T {
-  const cleaned = text.replace(/```(?:json)?\s*/gi, "").trim();
+  // Strip only a fence that wraps the whole reply: lessons may hold code blocks of their own.
+  const trimmed = text.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  const cleaned = fenced ? fenced[1] : trimmed;
   try {
     return JSON.parse(cleaned);
   } catch {

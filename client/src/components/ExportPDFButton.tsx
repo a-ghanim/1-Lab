@@ -2,11 +2,15 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FileDown, Loader2 } from "lucide-react";
 import type { Module } from "@shared/schema";
+import { useToast } from "@/hooks/use-toast";
+import { getModuleState } from "@/components/GenerationStatus";
+import { stripLessonMarkdown } from "@/components/LessonText";
 
 interface ModuleContent {
   overview?: string;
   keyPoints?: string[];
   detailedExplanation?: string;
+  examples?: { title?: string; content?: string }[];
 }
 
 interface ExportPDFButtonProps {
@@ -17,6 +21,10 @@ interface ExportPDFButtonProps {
 
 export function ExportPDFButton({ courseId, courseTitle, modules }: ExportPDFButtonProps) {
   const [isExporting, setIsExporting] = useState(false);
+  const { toast } = useToast();
+  // Only modules that are written; one still being written would print as an empty heading.
+  const ready = modules.filter((m) => getModuleState(m) === "ready");
+  const plain = (text: string) => escapeHtml(stripLessonMarkdown(text));
 
   const handleExport = () => {
     setIsExporting(true);
@@ -24,6 +32,7 @@ export function ExportPDFButton({ courseId, courseTitle, modules }: ExportPDFBut
     const printWindow = window.open("", "_blank");
     if (!printWindow) {
       setIsExporting(false);
+      toast({ title: "Allow pop-ups for this site to export the PDF." });
       return;
     }
 
@@ -33,7 +42,7 @@ export function ExportPDFButton({ courseId, courseTitle, modules }: ExportPDFBut
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${courseTitle}</title>
+  <title>${escapeHtml(courseTitle)}</title>
   <style>
     * {
       margin: 0;
@@ -161,10 +170,11 @@ export function ExportPDFButton({ courseId, courseTitle, modules }: ExportPDFBut
 <body>
   <div class="course-header">
     <h1 class="course-title">${escapeHtml(courseTitle)}</h1>
-    <p class="course-meta">${modules.length} modules</p>
+    <p class="course-meta">${ready.length} of ${modules.length} modules</p>
   </div>
   
-  ${modules.map((module, index) => {
+  ${ready.map((module) => {
+    const index = modules.indexOf(module);
     const content = module.content as ModuleContent | null;
     return `
     <div class="module">
@@ -176,23 +186,33 @@ export function ExportPDFButton({ courseId, courseTitle, modules }: ExportPDFBut
       ${content?.overview ? `
       <div class="section">
         <h3 class="section-title">Overview</h3>
-        <p class="overview">${escapeHtml(content.overview)}</p>
+        <p class="overview">${plain(content.overview)}</p>
       </div>
       ` : ''}
       
       ${content?.keyPoints && content.keyPoints.length > 0 ? `
       <div class="section">
-        <h3 class="section-title">Key Points</h3>
+        <h3 class="section-title">Key points</h3>
         <ul class="key-points">
-          ${content.keyPoints.map(point => `<li class="key-point">${escapeHtml(point)}</li>`).join('')}
+          ${content.keyPoints.map(point => `<li class="key-point">${plain(point)}</li>`).join('')}
         </ul>
       </div>
       ` : ''}
       
       ${content?.detailedExplanation ? `
       <div class="section">
-        <h3 class="section-title">Detailed Explanation</h3>
-        <p class="detailed-explanation">${escapeHtml(content.detailedExplanation)}</p>
+        <h3 class="section-title">Lesson</h3>
+        <p class="detailed-explanation">${plain(content.detailedExplanation)}</p>
+      </div>
+      ` : ''}
+
+      ${Array.isArray(content?.examples) && content.examples.length > 0 ? `
+      <div class="section">
+        <h3 class="section-title">Worked examples</h3>
+        ${content.examples.map((ex) => `
+          ${ex.title ? `<p class="key-point"><strong>${plain(ex.title)}</strong></p>` : ''}
+          ${ex.content ? `<p class="detailed-explanation">${plain(ex.content)}</p>` : ''}
+        `).join('')}
       </div>
       ` : ''}
     </div>
@@ -217,19 +237,20 @@ export function ExportPDFButton({ courseId, courseTitle, modules }: ExportPDFBut
 
   return (
     <Button
-      variant="outline"
+      variant="ghost"
       size="sm"
       onClick={handleExport}
-      disabled={isExporting || modules.length === 0}
-      className="gap-2"
+      disabled={isExporting || ready.length === 0}
+      className="h-8 gap-1.5 px-2 text-muted-foreground hover:text-foreground"
       data-testid="button-export-pdf"
+      title="Print or save the whole course as a PDF"
     >
       {isExporting ? (
         <Loader2 className="w-4 h-4 animate-spin" />
       ) : (
         <FileDown className="w-4 h-4" strokeWidth={1.5} />
       )}
-      Export PDF
+      {isExporting ? "Exporting…" : "Whole course as PDF"}
     </Button>
   );
 }
