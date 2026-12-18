@@ -203,7 +203,7 @@ export function Pricing() {
       <ul>
         <li>$0</li>
         <li>Up to 3 courses a day</li>
-        <li>Sign in with Google, or try it as a guest</li>
+        <li>Sign in with Google. As a guest, without signing in, you can write 1 course a day</li>
       </ul>
 
       <h2>Pro</h2>

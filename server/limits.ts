@@ -18,6 +18,10 @@ const DAILY = {
   write: { visitor: 400, everyone: 5000 },
 } as const;
 
+// Guests are free to open from any address, so their courses come from a small pool of their own
+// and can't use up what signed-in accounts share.
+const GUEST_COURSE = { visitor: 1, everyone: 20 } as const;
+
 // What Pro pays for: a larger share of each AI allowance, and no shared demo cap.
 const PRO_DAILY: Partial<Record<keyof typeof DAILY, number>> = {
   course: 5,
@@ -76,12 +80,13 @@ export function spend(req: Request, kind: Allowance) {
   const user = req.user as { claims?: { sub?: string }; guest?: boolean } | undefined;
   const who = user?.claims?.sub && user.guest === false ? `user:${user.claims.sub}` : (req.headers["cf-connecting-ip"] ?? req.ip);
   const visitor = `${kind}:${who}`;
-  const everyone = `${kind}:*`;
 
   // The plan is read from the database, not the session: the Paddle webhook can change it at any time.
   const signedIn = user?.claims?.sub && user.guest === false ? user.claims.sub : null;
+  const everyone = kind === "course" && !signedIn ? "course-guest:*" : `${kind}:*`;
   const pro = !!signedIn && db.select({ plan: users.plan }).from(users).where(sql`${users.id} = ${signedIn}`).get()?.plan === "pro";
-  const own = pro ? (PRO_DAILY[kind] ?? DAILY[kind].visitor) : DAILY[kind].visitor;
+  const guestCourse = kind === "course" && !signedIn;
+  const own = pro ? (PRO_DAILY[kind] ?? DAILY[kind].visitor) : guestCourse ? GUEST_COURSE.visitor : DAILY[kind].visitor;
 
   if (countFor(day, visitor) >= own) {
     if (pro) throw new LimitReached(PRO_MESSAGES[kind]);
@@ -94,7 +99,10 @@ export function spend(req: Request, kind: Allowance) {
         : "";
     throw new LimitReached(MESSAGES[kind][0] + offer);
   }
-  if (!pro && countFor(day, everyone) >= DAILY[kind].everyone) throw new LimitReached(MESSAGES[kind][1]);
+  if (guestCourse && countFor(day, everyone) >= GUEST_COURSE.everyone) {
+    throw new LimitReached("Guests have written all the courses they can today. Sign in with Google to write your own.");
+  }
+  if (!pro && !guestCourse && countFor(day, everyone) >= DAILY[kind].everyone) throw new LimitReached(MESSAGES[kind][1]);
 
   db.delete(usage).where(sql`${usage.day} < ${day}`).run();
   for (const scope of [visitor, everyone]) {
