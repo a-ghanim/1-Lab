@@ -2,7 +2,6 @@ import { useEffect, type ReactNode } from "react";
 import { Link } from "wouter";
 import { Logo } from "@/components/Logo";
 
-const CONTACT = "a.ghanim245@gmail.com";
 const UPDATED = "18 December 2026";
 
 function Page({ title, children }: { title: string; children: ReactNode }) {
@@ -86,7 +85,7 @@ export function Privacy() {
 
       <h2>Contact</h2>
       <p>
-        Questions or requests: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.
+        Questions or requests: use the support address shown when you sign in with Google.
       </p>
     </Page>
   );
@@ -126,7 +125,7 @@ export function Terms() {
 
       <h2>Changes and contact</h2>
       <p>
-        If these terms change, the date above changes with them. Questions: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.
+        If these terms change, the date above changes with them.
       </p>
     </Page>
   );
