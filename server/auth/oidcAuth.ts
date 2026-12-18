@@ -142,13 +142,28 @@ export async function setupAuth(app: Express) {
   });
 }
 
+// The page a GET to /api/login gets: it sends the POST that opens the guest account. Link
+// previews and crawlers follow GETs, not forms, so they no longer use up the day's guest places.
+const OPEN_DEMO_PAGE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>Opening 1Lab…</title>
+<style>body{font:16px/1.5 Inter,system-ui,sans-serif;background:#f4f2ec;color:#1c1b19;display:grid;place-items:center;min-height:100vh;margin:0}
+button{font:inherit;padding:.6rem 1rem;border:1px solid #1c1b19;background:#1c1b19;color:#f4f2ec;cursor:pointer}</style></head>
+<body><form method="post" action="/api/login"><p>Opening the demo…</p><noscript><button type="submit">Open the demo</button></noscript></form>
+<script>document.forms[0].submit()</script></body></html>`;
+
 function setupGuestAuth(app: Express) {
-  app.get("/api/login", async (req, res, next) => {
+  app.get("/api/login", (req, res) => {
     if (req.isAuthenticated()) return res.redirect("/");
+    res.set("Cache-Control", "no-store").type("html").send(OPEN_DEMO_PAGE);
+  });
+
+  app.post("/api/login", async (req, res, next) => {
+    if (req.isAuthenticated()) return res.redirect(303, "/");
     try {
       const claims = { sub: await openGuestAccount(req) };
       const user = { claims, expires_at: Math.floor(Date.now() / 1000) + 365 * 24 * 60 * 60 };
-      req.login(user, (err) => (err ? next(err) : res.redirect("/")));
+      req.login(user, (err) => (err ? next(err) : res.redirect(303, "/")));
     } catch (err) {
       // This is a page load, not an API call, so the message has to read as a page.
       if (err instanceof LimitReached) return res.status(err.status).type("text").send(err.message);
