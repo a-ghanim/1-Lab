@@ -14,6 +14,7 @@ import Landing from "@/pages/Landing";
 const Onboarding = lazy(() => import("@/pages/Onboarding"));
 const Privacy = lazy(() => import("@/pages/Legal").then((m) => ({ default: m.Privacy })));
 const Refunds = lazy(() => import("@/pages/Legal").then((m) => ({ default: m.Refunds })));
+const Pricing = lazy(() => import("@/pages/Legal").then((m) => ({ default: m.Pricing })));
 const Terms = lazy(() => import("@/pages/Legal").then((m) => ({ default: m.Terms })));
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
 const CourseView = lazy(() => import("@/pages/CourseView"));
@@ -92,6 +93,7 @@ function Router() {
       <Route path="/privacy" component={Privacy} />
       <Route path="/terms" component={Terms} />
       <Route path="/refunds" component={Refunds} />
+      <Route path="/pricing" component={Pricing} />
       <Route component={NotFound} />
     </Switch>
   );

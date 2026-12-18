@@ -495,6 +495,7 @@ export default function Landing() {
           <span className="flex gap-4">
             <a href="/privacy" className="hover:text-background">Privacy</a>
             <a href="/terms" className="hover:text-background">Terms</a>
+            <a href="/pricing" className="hover:text-background">Pricing</a>
             <a href="/refunds" className="hover:text-background">Refunds</a>
             <a href="mailto:1lab-support@googlegroups.com" className="hover:text-background">Contact</a>
             <span>&copy; {new Date().getFullYear()} 1Lab</span>

@@ -22,7 +22,7 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
           {children}
         </div>
         <p className="mt-12 text-sm text-muted-foreground">
-          <Link href="/privacy">Privacy</Link> · <Link href="/terms">Terms</Link> · <Link href="/refunds">Refunds</Link> ·{" "}
+          <Link href="/privacy">Privacy</Link> · <Link href="/terms">Terms</Link> · <Link href="/refunds">Refunds</Link> · <Link href="/pricing">Pricing</Link> ·{" "}
           <a href="mailto:1lab-support@googlegroups.com">Contact</a> · <Link href="/">1Lab</Link>
         </p>
       </main>
@@ -191,6 +191,33 @@ export function Refunds() {
         Payments older than 14 days aren't refunded, but you can cancel any time in Settings, under Plan. Pro stays on until the
         end of the period you paid for and you aren't charged again. This doesn't limit any right to a refund that the law where
         you live gives you.
+      </p>
+    </Page>
+  );
+}
+
+export function Pricing() {
+  return (
+    <Page title="Pricing">
+      <h2>Free</h2>
+      <ul>
+        <li>$0</li>
+        <li>Up to 15 courses a day</li>
+        <li>Sign in with Google, or try it as a guest</li>
+      </ul>
+
+      <h2>Pro</h2>
+      <ul>
+        <li>$8 a month, plus any tax where you live</li>
+        <li>Up to 50 courses a day, and it keeps working when the free daily limit is full</li>
+        <li>Renews monthly. Cancel any time in Settings, under Plan</li>
+        <li>
+          Full refund within 14 days of a payment. See <Link href="/refunds">Refunds</Link>
+        </li>
+      </ul>
+
+      <p>
+        Pro is sold by Paddle, our reseller and seller of record. To upgrade, sign in and open Settings.
       </p>
     </Page>
   );
