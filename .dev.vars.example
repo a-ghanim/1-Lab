@@ -14,7 +14,9 @@ AI_API_KEY=
 # Where the app is served; Google returns here. Locally that's the vite address.
 APP_ORIGIN=http://localhost:5000
 
-# Payments (Stripe). Without all three, Pro isn't offered. Use test-mode keys locally.
-STRIPE_SECRET_KEY=
-STRIPE_WEBHOOK_SECRET=
-STRIPE_PRICE_ID=
+# Payments (Paddle). Without all four, Pro isn't offered. Use sandbox values locally.
+PADDLE_ENV=sandbox
+PADDLE_API_KEY=
+PADDLE_WEBHOOK_SECRET=
+PADDLE_PRICE_ID=
+PADDLE_CLIENT_TOKEN=

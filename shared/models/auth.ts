@@ -21,10 +21,10 @@ export const users = sqliteTable("users", {
   profileImageUrl: text("profile_image_url"),
   // A guest workspace: no sign-in of its own, deleted after 30 days. Cleared when a guest signs in.
   isGuest: boolean("is_guest").notNull().default(false),
-  // What the account pays for: "free" or "pro". Set only by the Stripe webhook (server/billing).
+  // What the account pays for: "free" or "pro". Set only by the Paddle webhook (server/billing).
   plan: text("plan").notNull().default("free"),
-  // The Stripe customer for this user, made the first time they open checkout.
-  stripeCustomerId: text("stripe_customer_id").unique(),
+  // The Paddle customer for this user (ctm_…), made the first time they open checkout.
+  billingCustomerId: text("billing_customer_id").unique(),
   lastSeenAt: timestamp("last_seen_at"),
   createdAt: createdAt("created_at"),
   updatedAt: createdAt("updated_at"),

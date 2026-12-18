@@ -78,7 +78,7 @@ export function spend(req: Request, kind: Allowance) {
   const visitor = `${kind}:${who}`;
   const everyone = `${kind}:*`;
 
-  // The plan is read from the database, not the session: the Stripe webhook can change it at any time.
+  // The plan is read from the database, not the session: the Paddle webhook can change it at any time.
   const signedIn = user?.claims?.sub && user.guest === false ? user.claims.sub : null;
   const pro = !!signedIn && db.select({ plan: users.plan }).from(users).where(sql`${users.id} = ${signedIn}`).get()?.plan === "pro";
   const own = pro ? (PRO_DAILY[kind] ?? DAILY[kind].visitor) : DAILY[kind].visitor;

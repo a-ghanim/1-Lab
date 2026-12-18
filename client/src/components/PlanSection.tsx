@@ -6,6 +6,7 @@ export interface Billing {
   plan: string;
   available: boolean;
   price: { amount: number; currency: string; interval: string } | null;
+  checkout: { clientToken: string; environment: "sandbox" | "production" } | null;
   subscription: { status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null;
 }
 
@@ -32,17 +33,60 @@ export function useBilling() {
   });
 }
 
-/** Opens Stripe's checkout or billing page. */
-export async function openBilling(kind: "checkout" | "portal") {
+interface PaddleJs {
+  Environment: { set(env: string): void };
+  Initialize(options: { token: string; eventCallback?: (event: { name?: string }) => void }): void;
+  Checkout: { open(options: { transactionId: string; settings?: { successUrl?: string } }): void };
+}
+
+// Paddle.js, loaded only when someone opens checkout, and set up once.
+let paddleReady: Promise<PaddleJs> | null = null;
+function loadPaddle(config: NonNullable<Billing["checkout"]>, onClose: () => void) {
+  paddleReady ??= new Promise<PaddleJs>((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://cdn.paddle.com/paddle/v2/paddle.js";
+    script.onload = () => {
+      const Paddle = (window as unknown as { Paddle: PaddleJs }).Paddle;
+      if (config.environment === "sandbox") Paddle.Environment.set("sandbox");
+      Paddle.Initialize({
+        token: config.clientToken,
+        eventCallback: (event) => {
+          if (event.name === "checkout.closed") onClose();
+        },
+      });
+      resolve(Paddle);
+    };
+    script.onerror = () => {
+      paddleReady = null;
+      reject(new Error("Couldn't load checkout. Check your connection and try again."));
+    };
+    document.head.appendChild(script);
+  });
+  return paddleReady;
+}
+
+let onCheckoutClosed = () => {};
+
+/** Opens Paddle's checkout over this page, or its billing page. */
+export async function openBilling(kind: "checkout" | "portal", config?: Billing["checkout"]) {
   const res = await fetch(`/api/billing/${kind}`, { method: "POST", credentials: "include" });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok || !body.url) throw new Error(body.error || "Couldn't open billing. Try again.");
-  window.location.href = body.url;
+  if (!res.ok) throw new Error(body.error || "Couldn't open billing. Try again.");
+  if (kind === "portal") {
+    window.location.href = body.url;
+    return;
+  }
+  if (!config || !body.transactionId) throw new Error("Couldn't open checkout. Try again.");
+  const Paddle = await loadPaddle(config, () => onCheckoutClosed());
+  Paddle.Checkout.open({
+    transactionId: body.transactionId,
+    settings: { successUrl: `${window.location.origin}/settings?billing=success` },
+  });
 }
 
 /**
- * The plan rows in Settings. `returned` is what Stripe sent the person back with: after a payment
- * the plan changes only when Stripe's webhook arrives, so this waits for it and says so.
+ * The plan rows in Settings. `returned` is what Paddle sent the person back with: after a payment
+ * the plan changes only when Paddle's webhook arrives, so this waits for it and says so.
  */
 export function PlanSection({ returned }: { returned: "success" | "cancelled" | null }) {
   const { data: billing, isLoading } = useBilling();
@@ -68,8 +112,10 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
   const go = async (kind: "checkout" | "portal") => {
     setBusy(true);
     setError(null);
+    onCheckoutClosed = () => setBusy(false);
     try {
-      await openBilling(kind);
+      await openBilling(kind, billing?.checkout);
+      // The portal leaves the page; the checkout stays open over it until paid or closed.
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);

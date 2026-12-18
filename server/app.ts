@@ -7,7 +7,7 @@ import { registerBillingRoutes, registerBillingWebhook } from "./billing";
 export async function createApp() {
   const app = express();
   app.disable("x-powered-by");
-  // Before the JSON parser (Stripe signs the raw bytes) and the write allowance (Stripe's retries
+  // Before the JSON parser (Paddle signs the raw bytes) and the write allowance (Paddle's retries
   // come from a few addresses and must never be refused).
   registerBillingWebhook(app);
   app.use(express.json({ limit: "100kb" }));

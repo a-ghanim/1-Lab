@@ -2,11 +2,11 @@ import { index, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { boolean, createdAt, timestamp } from "../columns";
 import { users } from "./auth";
 
-// A Stripe subscription, as Stripe last reported it. Only the webhook writes here (server/billing).
+// A Paddle subscription, as Paddle last reported it. Only the webhook writes here (server/billing).
 export const subscriptions = sqliteTable(
   "subscriptions",
   {
-    // Stripe's subscription id (sub_…).
+    // Paddle's subscription id (sub_…).
     id: text("id").primaryKey(),
     userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     status: text("status").notNull(),
@@ -18,8 +18,8 @@ export const subscriptions = sqliteTable(
   (table) => [index("subscriptions_user").on(table.userId)],
 );
 
-// Stripe events already handled, so a retried delivery changes nothing twice.
-export const stripeEvents = sqliteTable("stripe_events", {
+// Paddle events already handled, so a retried delivery changes nothing twice.
+export const billingEvents = sqliteTable("billing_events", {
   id: text("id").primaryKey(),
   createdAt: createdAt("created_at"),
 });

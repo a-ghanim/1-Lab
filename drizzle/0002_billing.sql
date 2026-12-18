@@ -1,4 +1,4 @@
-CREATE TABLE `stripe_events` (
+CREATE TABLE `billing_events` (
 	`id` text PRIMARY KEY NOT NULL,
 	`created_at` integer
 );
@@ -15,5 +15,5 @@ CREATE TABLE `subscriptions` (
 );
 --> statement-breakpoint
 CREATE INDEX `subscriptions_user` ON `subscriptions` (`user_id`);--> statement-breakpoint
-ALTER TABLE `users` ADD `stripe_customer_id` text;--> statement-breakpoint
-CREATE UNIQUE INDEX `users_stripe_customer_id_unique` ON `users` (`stripe_customer_id`);
+ALTER TABLE `users` ADD `billing_customer_id` text;--> statement-breakpoint
+CREATE UNIQUE INDEX `users_billing_customer_id_unique` ON `users` (`billing_customer_id`);

@@ -391,7 +391,7 @@ export default function Settings() {
   const signOutRef = useRef<HTMLButtonElement>(null);
   // Read once: the address is cleaned up below, and the message should stay.
   const [signInFailed] = useState(() => new URLSearchParams(search).get("signin") === "failed");
-  // Where Stripe sent the person back from, read once like the sign-in result.
+  // Where Paddle sent the person back from, read once like the sign-in result.
   const [billingReturn] = useState<"success" | "cancelled" | null>(() => {
     const b = new URLSearchParams(search).get("billing");
     return b === "success" || b === "cancelled" ? b : null;

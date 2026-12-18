@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "17a76bd0-c016-4fc6-b0df-4b88eb77897e",
+  "id": "7d7e3464-ffe1-4980-ad93-f88759b950d5",
   "prevId": "6391f1a6-7db6-4657-88e8-81da00a8ac7b",
   "tables": {
     "achievements": {
@@ -155,6 +155,30 @@
           "onUpdate": "no action"
         }
       },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "billing_events": {
+      "name": "billing_events",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
@@ -1910,30 +1934,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "stripe_events": {
-      "name": "stripe_events",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "study_sessions": {
       "name": "study_sessions",
       "columns": {
@@ -2333,8 +2333,8 @@
           "autoincrement": false,
           "default": "'free'"
         },
-        "stripe_customer_id": {
-          "name": "stripe_customer_id",
+        "billing_customer_id": {
+          "name": "billing_customer_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -2370,10 +2370,10 @@
           ],
           "isUnique": true
         },
-        "users_stripe_customer_id_unique": {
-          "name": "users_stripe_customer_id_unique",
+        "users_billing_customer_id_unique": {
+          "name": "users_billing_customer_id_unique",
           "columns": [
-            "stripe_customer_id"
+            "billing_customer_id"
           ],
           "isUnique": true
         }
