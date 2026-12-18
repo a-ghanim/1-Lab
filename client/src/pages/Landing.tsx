@@ -489,7 +489,11 @@ export default function Landing() {
         </div>
         <footer className="page-shell flex items-center justify-between py-6 border-t border-background/15 text-sm text-background/60">
           <Logo inverted className="text-background" />
-          <span>&copy; {new Date().getFullYear()} 1Lab</span>
+          <span className="flex gap-4">
+            <a href="/privacy" className="hover:text-background">Privacy</a>
+            <a href="/terms" className="hover:text-background">Terms</a>
+            <span>&copy; {new Date().getFullYear()} 1Lab</span>
+          </span>
         </footer>
       </section>
     </div>
