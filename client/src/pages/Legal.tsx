@@ -22,7 +22,8 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
           {children}
         </div>
         <p className="mt-12 text-sm text-muted-foreground">
-          <Link href="/privacy">Privacy</Link> · <Link href="/terms">Terms</Link> · <Link href="/">1Lab</Link>
+          <Link href="/privacy">Privacy</Link> · <Link href="/terms">Terms</Link> · <Link href="/refunds">Refunds</Link> ·{" "}
+          <a href="mailto:1lab-support@googlegroups.com">Contact</a> · <Link href="/">1Lab</Link>
         </p>
       </main>
     </div>
@@ -137,7 +138,9 @@ export function Terms() {
           You can cancel at any time in Settings, under Plan. Pro then stays on until the end of the period you paid for, and
           you aren't charged again.
         </li>
-        <li>Refund requests go to Paddle, under its buyer terms.</li>
+        <li>
+          You can get a full refund within 14 days of a payment. See <Link href="/refunds">Refunds</Link>.
+        </li>
         <li>If a payment fails, Pro stays on for a short time while the card is retried, then the account returns to Free.</li>
         <li>Your courses stay yours whichever plan you are on.</li>
       </ul>
@@ -150,7 +153,44 @@ export function Terms() {
 
       <h2>Changes and contact</h2>
       <p>
-        If these terms change, the date above changes with them.
+        If these terms change, the date above changes with them. Questions go to{" "}
+        <a href="mailto:1lab-support@googlegroups.com">1lab-support@googlegroups.com</a>.
+      </p>
+    </Page>
+  );
+}
+
+export function Refunds() {
+  return (
+    <Page title="Refunds">
+      <p>
+        Pro costs $8 a month, plus any tax where you live. Paddle, our reseller, sells it and handles the payment, so refunds
+        go through Paddle.
+      </p>
+
+      <h2>Within 14 days</h2>
+      <p>
+        If you ask within 14 days of a payment, you get that payment back in full, whatever the reason. It returns to the card
+        or account you paid with, usually within 5 to 10 working days.
+      </p>
+
+      <h2>How to ask</h2>
+      <ul>
+        <li>
+          Find the receipt Paddle emailed you and use its link, or go to <a href="https://paddle.net">paddle.net</a> and look up
+          your order.
+        </li>
+        <li>
+          Or write to <a href="mailto:1lab-support@googlegroups.com">1lab-support@googlegroups.com</a> with the email you paid
+          with, and we'll pass it on.
+        </li>
+      </ul>
+
+      <h2>After 14 days</h2>
+      <p>
+        Payments older than 14 days aren't refunded, but you can cancel any time in Settings, under Plan. Pro stays on until the
+        end of the period you paid for and you aren't charged again. This doesn't limit any right to a refund that the law where
+        you live gives you.
       </p>
     </Page>
   );

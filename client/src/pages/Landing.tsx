@@ -486,12 +486,17 @@ export default function Landing() {
           <div className="mt-12">
             <TopicForm value={draft} onChange={setDraft} inverted inputId="closing-topic" />
           </div>
+          <p className="mt-6 text-sm text-background/60">
+            Free: up to 15 courses a day. Pro: up to 50 a day, $8 a month plus any tax.
+          </p>
         </div>
         <footer className="page-shell flex items-center justify-between py-6 border-t border-background/15 text-sm text-background/60">
           <Logo inverted className="text-background" />
           <span className="flex gap-4">
             <a href="/privacy" className="hover:text-background">Privacy</a>
             <a href="/terms" className="hover:text-background">Terms</a>
+            <a href="/refunds" className="hover:text-background">Refunds</a>
+            <a href="mailto:1lab-support@googlegroups.com" className="hover:text-background">Contact</a>
             <span>&copy; {new Date().getFullYear()} 1Lab</span>
           </span>
         </footer>
