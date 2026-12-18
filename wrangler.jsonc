@@ -17,5 +17,13 @@
   "observability": { "enabled": true },
   // Where Google sends people back after signing in. Register <APP_ORIGIN>/api/callback with the
   // Google OAuth client; change both together when the app moves to its own domain.
-  "vars": { "APP_ORIGIN": "https://1-lab.pages.dev" }
+  "vars": {
+    "APP_ORIGIN": "https://1-lab.pages.dev",
+    // Paddle. These are public: the price id and the client token are meant for the browser.
+    // PADDLE_API_KEY and PADDLE_WEBHOOK_SECRET are secrets (wrangler secret put).
+    // Switch all three to the live account's values to take real payments.
+    "PADDLE_ENV": "sandbox",
+    "PADDLE_PRICE_ID": "pri_01ma4de66pwsc51axmd849yecz",
+    "PADDLE_CLIENT_TOKEN": "test_fce07eb4aea35980b0ef9b02c0d"
+  }
 }
