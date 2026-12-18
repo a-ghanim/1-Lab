@@ -487,7 +487,7 @@ export default function Landing() {
             <TopicForm value={draft} onChange={setDraft} inverted inputId="closing-topic" />
           </div>
           <p className="mt-6 text-sm text-background/60">
-            Free: up to 15 courses a day. Pro: up to 50 a day, $8 a month plus any tax.
+            Free: up to 3 courses a day. Pro: up to 5 a day, $8 a month plus any tax.
           </p>
         </div>
         <footer className="page-shell flex items-center justify-between py-6 border-t border-background/15 text-sm text-background/60">

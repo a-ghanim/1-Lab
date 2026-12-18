@@ -129,8 +129,8 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
   let detail: string;
   if (pro && sub?.status === "past_due") detail = "Your last payment didn't go through. Update your card to keep Pro.";
   else if (pro && sub?.cancelAtPeriodEnd) detail = periodEnd ? `Ends on ${periodEnd}. You won't be charged again.` : "Ends at the close of this period.";
-  else if (pro) detail = `Up to 50 courses a day.${periodEnd ? ` Renews on ${periodEnd}.` : ""}`;
-  else detail = "Up to 15 courses a day.";
+  else if (pro) detail = `Up to 5 courses a day.${periodEnd ? ` Renews on ${periodEnd}.` : ""}`;
+  else detail = "Up to 3 courses a day.";
 
   return (
     <div className="py-4">
@@ -164,7 +164,7 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
         </div>
       </div>
       {!pro && billing.available && (
-        <p className="mt-2 text-sm text-muted-foreground">Pro writes up to 50 courses a day, and keeps working when the free daily limit is full. Cancel any time.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Pro writes up to 5 courses a day, and keeps working when the free daily limit is full. Cancel any time.</p>
       )}
       {error && (
         <p role="alert" className="mt-2 text-sm text-destructive">

@@ -11,7 +11,7 @@ import { billingConfigured } from "./billing";
  * "Visitor" is a signed-in account, or for guests an IP address (people on one network share it).
  */
 const DAILY = {
-  course: { visitor: 15, everyone: 60 },
+  course: { visitor: 3, everyone: 60 },
   module: { visitor: 6, everyone: 30 },
   quick: { visitor: 25, everyone: 100 },
   guest: { visitor: 30, everyone: 300 },
@@ -20,7 +20,7 @@ const DAILY = {
 
 // What Pro pays for: a larger share of each AI allowance, and no shared demo cap.
 const PRO_DAILY: Partial<Record<keyof typeof DAILY, number>> = {
-  course: 50,
+  course: 5,
   module: 40,
   quick: 200,
   write: 2000,
@@ -56,7 +56,7 @@ const MESSAGES: Record<Allowance, [visitor: string, everyone: string]> = {
 };
 
 const PRO_MESSAGES: Record<Allowance, string> = {
-  course: "You've written all 50 of today's courses. You can write more tomorrow.",
+  course: "You've written all 5 of today's courses. You can write more tomorrow.",
   module: "You've rewritten as many modules as you can today. Try again tomorrow.",
   quick: "You've used today's AI answers. Try again tomorrow.",
   guest: MESSAGES.guest[0],
@@ -89,7 +89,7 @@ export function spend(req: Request, kind: Allowance) {
     const offer =
       kind === "course" && billingConfigured()
         ? signedIn
-          ? " Pro writes up to 50 a day: upgrade in Settings."
+          ? " Pro writes up to 5 a day: upgrade in Settings."
           : " Sign in with Google to get your own allowance."
         : "";
     throw new LimitReached(MESSAGES[kind][0] + offer);
