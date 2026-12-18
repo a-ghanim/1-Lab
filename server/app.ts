@@ -2,10 +2,14 @@ import express, { type Request, type Response, type NextFunction } from "express
 import { registerRoutes } from "./routes";
 import { spend } from "./limits";
 import { registerAuthRoutes, setupAuth } from "./auth";
+import { registerBillingRoutes, registerBillingWebhook } from "./billing";
 
 export async function createApp() {
   const app = express();
   app.disable("x-powered-by");
+  // Before the JSON parser (Stripe signs the raw bytes) and the write allowance (Stripe's retries
+  // come from a few addresses and must never be refused).
+  registerBillingWebhook(app);
   app.use(express.json({ limit: "100kb" }));
 
   app.use((req, res, next) => {
@@ -23,6 +27,7 @@ export async function createApp() {
   });
   // After the write allowance, so renaming and deleting count against it like any other write.
   registerAuthRoutes(app);
+  registerBillingRoutes(app);
   await registerRoutes(app);
 
   app.use("/api", (_req, res) => {

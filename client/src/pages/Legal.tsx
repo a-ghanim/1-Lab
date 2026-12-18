@@ -54,6 +54,10 @@ export function Privacy() {
           <strong>Counts of use per day</strong>, keyed to your account or, for guests, your network address, to keep the free
           service within its limits.
         </li>
+        <li>
+          <strong>If you subscribe to Pro:</strong> the state of your subscription (whether it is active, when it renews or ends)
+          and an ID for you at Stripe. 1Lab never sees or stores your card details.
+        </li>
       </ul>
 
       <h2>Who else handles it</h2>
@@ -68,6 +72,10 @@ export function Privacy() {
         <li>
           <strong>Google</strong> handles signing in, and serves the fonts the site uses.
         </li>
+        <li>
+          <strong>Stripe</strong> takes payments for Pro. If you subscribe, your name, email and payment details go to Stripe,
+          which handles them under its own privacy policy.
+        </li>
       </ul>
       <p>1Lab does not sell your data or share it with anyone else.</p>
 
@@ -80,7 +88,8 @@ export function Privacy() {
       <h2>Your copy, and deleting it</h2>
       <p>
         In Settings you can download everything 1Lab holds about you as one file, sign out of every device, and delete your
-        account. Deleting removes your account and everything in it from the database straight away.
+        account. Deleting removes your account and everything in it from the database straight away, and cancels a Pro
+        subscription first. Stripe keeps its own payment records, as the law requires.
       </p>
 
       <h2>Contact</h2>
@@ -117,10 +126,22 @@ export function Terms() {
       </ul>
       <p>Accounts that break these rules may be suspended or deleted.</p>
 
+      <h2>Pro</h2>
+      <ul>
+        <li>Pro is a subscription. Its price is shown before you pay, and it renews each period until you cancel.</li>
+        <li>
+          You can cancel at any time in Settings, under Plan. Pro then stays on until the end of the period you paid for, and
+          you aren't charged again.
+        </li>
+        <li>Payments already made are not refunded, except where the law requires it.</li>
+        <li>If a payment fails, Pro stays on for a short time while the card is retried, then the account returns to Free.</li>
+        <li>Your courses stay yours whichever plan you are on.</li>
+      </ul>
+
       <h2>The service</h2>
       <p>
-        1Lab is offered as it is, without guarantees. It may change, have outages or stop. If a paid plan is added, its price and
-        terms will be shown before you pay.
+        1Lab is offered as it is, without guarantees. It may change, have outages or stop. If a price changes, you'll be told
+        before it applies to you.
       </p>
 
       <h2>Changes and contact</h2>

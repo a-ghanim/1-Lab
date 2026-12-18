@@ -1,7 +1,8 @@
 import type { Request } from "express";
 import { sql } from "drizzle-orm";
-import { usage } from "@shared/schema";
+import { usage, users } from "@shared/schema";
 import { db } from "./db";
+import { billingConfigured } from "./billing";
 
 /**
  * The public demo pays for its AI and runs on free daily allowances for database writes and
@@ -16,6 +17,14 @@ const DAILY = {
   guest: { visitor: 30, everyone: 300 },
   write: { visitor: 400, everyone: 5000 },
 } as const;
+
+// What Pro pays for: a larger share of each AI allowance, and no shared demo cap.
+const PRO_DAILY: Partial<Record<keyof typeof DAILY, number>> = {
+  course: 50,
+  module: 40,
+  quick: 200,
+  write: 2000,
+};
 
 export type Allowance = keyof typeof DAILY;
 
@@ -46,6 +55,14 @@ const MESSAGES: Record<Allowance, [visitor: string, everyone: string]> = {
   ],
 };
 
+const PRO_MESSAGES: Record<Allowance, string> = {
+  course: "You've written all 50 of today's courses. You can write more tomorrow.",
+  module: "You've rewritten as many modules as you can today. Try again tomorrow.",
+  quick: "You've used today's AI answers. Try again tomorrow.",
+  guest: MESSAGES.guest[0],
+  write: MESSAGES.write[0],
+};
+
 function countFor(day: string, scope: string): number {
   const row = db.select().from(usage).where(sql`${usage.day} = ${day} and ${usage.scope} = ${scope}`).get();
   return row?.count ?? 0;
@@ -61,8 +78,23 @@ export function spend(req: Request, kind: Allowance) {
   const visitor = `${kind}:${who}`;
   const everyone = `${kind}:*`;
 
-  if (countFor(day, visitor) >= DAILY[kind].visitor) throw new LimitReached(MESSAGES[kind][0]);
-  if (countFor(day, everyone) >= DAILY[kind].everyone) throw new LimitReached(MESSAGES[kind][1]);
+  // The plan is read from the database, not the session: the Stripe webhook can change it at any time.
+  const signedIn = user?.claims?.sub && user.guest === false ? user.claims.sub : null;
+  const pro = !!signedIn && db.select({ plan: users.plan }).from(users).where(sql`${users.id} = ${signedIn}`).get()?.plan === "pro";
+  const own = pro ? (PRO_DAILY[kind] ?? DAILY[kind].visitor) : DAILY[kind].visitor;
+
+  if (countFor(day, visitor) >= own) {
+    if (pro) throw new LimitReached(PRO_MESSAGES[kind]);
+    // Where paying would help, say so: a signed-in free account can upgrade; a guest must sign in first.
+    const offer =
+      kind === "course" && billingConfigured()
+        ? signedIn
+          ? " Pro writes up to 50 a day: upgrade in Settings."
+          : " Sign in with Google to get your own allowance."
+        : "";
+    throw new LimitReached(MESSAGES[kind][0] + offer);
+  }
+  if (!pro && countFor(day, everyone) >= DAILY[kind].everyone) throw new LimitReached(MESSAGES[kind][1]);
 
   db.delete(usage).where(sql`${usage.day} < ${day}`).run();
   for (const scope of [visitor, everyone]) {

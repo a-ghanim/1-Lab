@@ -8,6 +8,8 @@ import { users, sessions, authIdentities } from "./models/auth";
 // Re-export auth models
 export { users, sessions, authIdentities };
 export type { UpsertUser, User, AuthIdentity } from "./models/auth";
+export { subscriptions, stripeEvents } from "./models/billing";
+export type { Subscription } from "./models/billing";
 
 // Learning profile for user preferences
 export const learnerProfiles = sqliteTable("learner_profiles", {

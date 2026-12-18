@@ -6,6 +6,7 @@ import * as schema from "@shared/schema";
 import { db } from "../db";
 import { authStorage } from "./storage";
 import { isAuthenticated, type SessionUser } from "./oidcAuth";
+import { cancelSubscriptionsFor } from "../billing";
 
 const userId = (req: Request) => (req.user as SessionUser).claims.sub;
 
@@ -109,6 +110,13 @@ export function registerAuthRoutes(app: Express): void {
       const expected = (user?.email ?? "delete").toLowerCase();
       if (String(req.body?.confirm ?? "").trim().toLowerCase() !== expected) {
         return res.status(400).json({ error: "The confirmation didn't match." });
+      }
+      // Stop the charges first: a deleted account must never keep being billed.
+      try {
+        await cancelSubscriptionsFor(id);
+      } catch (error) {
+        console.error("Couldn't cancel the subscription before deleting:", error);
+        return res.status(502).json({ error: "Couldn't cancel your subscription, so nothing was deleted. Try again." });
       }
       await authStorage.deleteUser(id);
       endAllSessions(id);

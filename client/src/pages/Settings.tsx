@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { ContinueWithGoogle } from "@/components/ContinueWithGoogle";
+import { PlanSection } from "@/components/PlanSection";
 import { useToast } from "@/hooks/use-toast";
 import { User } from "lucide-react";
 
@@ -390,6 +391,11 @@ export default function Settings() {
   const signOutRef = useRef<HTMLButtonElement>(null);
   // Read once: the address is cleaned up below, and the message should stay.
   const [signInFailed] = useState(() => new URLSearchParams(search).get("signin") === "failed");
+  // Where Stripe sent the person back from, read once like the sign-in result.
+  const [billingReturn] = useState<"success" | "cancelled" | null>(() => {
+    const b = new URLSearchParams(search).get("billing");
+    return b === "success" || b === "cancelled" ? b : null;
+  });
   const google = providers?.google === true;
   const googleIdentity = user?.identities?.find((i) => i.provider === "google");
 
@@ -405,10 +411,11 @@ export default function Settings() {
   useEffect(() => {
     const params = new URLSearchParams(search);
     if (params.get("leave") === "1") setConfirmGuestSignOut(true);
-    if (params.has("leave") || params.has("signin")) {
+    if (params.has("leave") || params.has("signin") || params.has("billing")) {
       const url = new URL(window.location.href);
       url.searchParams.delete("leave");
       url.searchParams.delete("signin");
+      url.searchParams.delete("billing");
       window.history.replaceState(window.history.state, "", url);
     }
   }, [search]);
@@ -475,12 +482,18 @@ export default function Settings() {
                   <div className="min-w-0">
                     <p className="font-medium [overflow-wrap:anywhere]">{name || "No name yet"}</p>
                     <p className="text-sm text-muted-foreground">
-                      {googleIdentity ? "Signed in with Google" : "Signed in"} · {user.plan === "free" ? "Free plan" : `${user.plan} plan`}
+                      {googleIdentity ? "Signed in with Google" : "Signed in"}
                     </p>
                   </div>
                 </div>
                 <Row label="Email" detail={user.email ?? "None"} />
                 <NameForm />
+              </Group>
+            )}
+
+            {!isGuest && (
+              <Group title="Plan">
+                <PlanSection returned={billingReturn} />
               </Group>
             )}
 
