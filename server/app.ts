@@ -17,11 +17,12 @@ export async function createApp() {
   });
 
   await setupAuth(app);
-  registerAuthRoutes(app);
   app.use("/api", (req, _res, next) => {
     if (req.method !== "GET" && req.method !== "HEAD") spend(req, "write");
     next();
   });
+  // After the write allowance, so renaming and deleting count against it like any other write.
+  registerAuthRoutes(app);
   await registerRoutes(app);
 
   app.use("/api", (_req, res) => {

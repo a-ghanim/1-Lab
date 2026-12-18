@@ -6,8 +6,10 @@ SESSION_SECRET=replace-with-a-long-random-string
 # A Claude API key, from https://platform.claude.com. Without it, everything but the AI works.
 AI_API_KEY=
 
-# Sign-in: leave unset and every visitor gets a private guest workspace.
-# Or use an OpenID Connect provider:
-# OIDC_ISSUER_URL=https://your-provider.example.com
-# OIDC_CLIENT_ID=
-# APP_ORIGIN=http://localhost:5000
+# Sign-in: every visitor can open a private guest workspace. To offer Google sign-in as well,
+# create an OAuth client (Web application) in Google Cloud with the redirect URI
+# <APP_ORIGIN>/api/callback, then set both of these:
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=
+# Where the app is served; Google returns here. Locally that's the vite address.
+APP_ORIGIN=http://localhost:5000

@@ -21,7 +21,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
-    
+    <!-- Set the theme before anything paints (no flash). Mirrors use-theme.tsx: light unless chosen. -->
+    <script>
+      try {
+        var c = localStorage.getItem("1lab:theme");
+        if (c === "dark" || (c === "system" && matchMedia("(prefers-color-scheme: dark)").matches))
+          document.documentElement.classList.add("dark");
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

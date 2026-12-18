@@ -1,6 +1,6 @@
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Logo } from "@/components/Logo";
-import { useAuth } from "@/hooks/use-auth";
+import { signInWithGoogle, useAuth, useProviders } from "@/hooks/use-auth";
 import { useTheme } from "@/hooks/use-theme";
 import { 
   Settings, 
@@ -15,7 +15,8 @@ import {
   Folder,
   Layers,
   BarChart3,
-  Trophy
+  Trophy,
+  LogIn
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -33,7 +34,10 @@ interface LayoutProps {
 }
 
 export function Layout({ children, showNav = true, wide = false }: LayoutProps) {
-  const { user, logout, isAuthenticated } = useAuth();
+  const { user, logout, isAuthenticated, isGuest } = useAuth();
+  const { data: providers } = useProviders();
+  const offerSignIn = isGuest && providers?.google === true;
+  const [, navigate] = useLocation();
   const { theme, toggleTheme } = useTheme();
 
   return (
@@ -50,6 +54,15 @@ export function Layout({ children, showNav = true, wide = false }: LayoutProps) 
               </Link>
 
               <div className="flex items-center gap-2">
+                {offerSignIn && (
+                  <button
+                    onClick={signInWithGoogle}
+                    className="min-h-8 px-3 text-sm border border-border hover:bg-muted transition-colors"
+                    title="Sign in with Google to keep this workspace"
+                  >
+                    Sign in
+                  </button>
+                )}
                 <button
                   onClick={toggleTheme}
                   aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
@@ -82,8 +95,17 @@ export function Layout({ children, showNav = true, wide = false }: LayoutProps) 
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-56">
                     <div className="px-3 py-2">
-                      <p className="text-sm font-medium">{user?.firstName} {user?.lastName}</p>
-                      <p className="text-xs text-muted-foreground">{user?.email}</p>
+                      {isGuest ? (
+                        <>
+                          <p className="text-sm font-medium">Guest workspace</p>
+                          <p className="text-xs text-muted-foreground">Not signed in</p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-sm font-medium">{[user?.firstName, user?.lastName].filter(Boolean).join(" ") || "Your account"}</p>
+                          <p className="text-xs text-muted-foreground break-all">{user?.email}</p>
+                        </>
+                      )}
                     </div>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem asChild>
@@ -129,13 +151,19 @@ export function Layout({ children, showNav = true, wide = false }: LayoutProps) 
                       </Link>
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
+                    {offerSignIn && (
+                      <DropdownMenuItem onClick={signInWithGoogle} className="cursor-pointer">
+                        <LogIn className="w-4 h-4 mr-2" />
+                        Continue with Google
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem 
-                      onClick={() => logout()}
+                      onClick={() => (isGuest ? navigate("/settings?leave=1") : logout())}
                       className="text-destructive focus:text-destructive cursor-pointer"
                       data-testid="button-logout"
                     >
                       <LogOut className="w-4 h-4 mr-2" />
-                      Sign out
+                      {isGuest ? "Sign out…" : "Sign out"}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ComponentType, type FormEvent } from 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Check, X } from "lucide-react";
 import { Logo } from "@/components/Logo";
+import { signInWithGoogle, useProviders } from "@/hooks/use-auth";
 import {
   PAPER,
   CraneCollage,
@@ -234,17 +235,22 @@ export default function Landing() {
   const reduce = useReducedMotion() ?? false;
   const [index, setIndex] = useState(0);
   const [draft, setDraft] = useState("");
+  const { data: providers } = useProviders();
+  const google = providers?.google === true;
+  const signInFailed = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("signin") === "failed";
   const typing = draft.trim().length > 0;
   const topic = TOPICS[index];
   const heroInputRef = useRef<HTMLDivElement>(null);
 
+  // The rotating word holds still while the pointer or focus is in the hero (WCAG 2.2.2).
+  const [held, setHeld] = useState(false);
   useEffect(() => {
-    if (reduce || typing) return;
+    if (reduce || typing || held) return;
     const id = window.setInterval(() => {
       if (document.visibilityState === "visible") setIndex((i) => (i + 1) % TOPICS.length);
     }, 2800);
     return () => window.clearInterval(id);
-  }, [reduce, typing]);
+  }, [reduce, typing, held]);
 
   const pickTopic = (t: string) => {
     setDraft(t);
@@ -260,17 +266,35 @@ export default function Landing() {
         <a href="/" className="flex items-center" aria-label="1Lab home">
           <Logo />
         </a>
-        <button
-          onClick={() => startCourse("")}
-          className="text-sm px-3 py-2 hover:bg-muted transition-colors"
-          data-testid="button-login-header"
-        >
-          Open 1Lab
-        </button>
+        <div className="flex items-center gap-1">
+          {google && (
+            <button onClick={signInWithGoogle} className="text-sm px-3 py-2 hover:bg-muted transition-colors">
+              Sign in
+            </button>
+          )}
+          <button
+            onClick={() => startCourse("")}
+            className="text-sm px-3 py-2 hover:bg-muted transition-colors"
+            data-testid="button-login-header"
+          >
+            Open 1Lab
+          </button>
+        </div>
       </header>
+      {signInFailed && (
+        <p role="alert" className="page-shell text-sm text-destructive">
+          Signing in with Google didn't finish. Try again, or start without an account.
+        </p>
+      )}
 
       {/* First viewport: the sentence that never finishes */}
-      <section className="page-shell grid lg:grid-cols-12 gap-10 lg:gap-12 items-center pt-6 pb-16 lg:pt-10 lg:pb-24 lg:min-h-[calc(100svh-9.5rem)]">
+      <section
+        className="page-shell grid lg:grid-cols-12 gap-10 lg:gap-12 items-center pt-6 pb-16 lg:pt-10 lg:pb-24 lg:min-h-[calc(100svh-9.5rem)]"
+        onPointerEnter={() => setHeld(true)}
+        onPointerLeave={() => setHeld(false)}
+        onFocus={() => setHeld(true)}
+        onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setHeld(false)}
+      >
         <div className="lg:col-span-7 min-w-0">
           <h1
             className="text-[clamp(2.4rem,5.4vw,5rem)] leading-[1.04] tracking-[-0.015em] text-balance"
@@ -296,6 +320,18 @@ export default function Landing() {
 
           <div ref={heroInputRef} className="mt-8 lg:mt-10">
             <TopicForm value={draft} onChange={setDraft} inputId="hero-topic" />
+            <p className="mt-4 text-sm text-muted-foreground">
+              No account needed to start.
+              {google && (
+                <>
+                  {" "}
+                  <button onClick={signInWithGoogle} className="underline underline-offset-4 hover:text-foreground">
+                    Continue with Google
+                  </button>{" "}
+                  to keep your courses.
+                </>
+              )}
+            </p>
           </div>
         </div>
 

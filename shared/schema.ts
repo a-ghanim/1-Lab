@@ -3,11 +3,11 @@ import { sqliteTable, text, index, primaryKey } from "drizzle-orm/sqlite-core";
 import { boolean, createdAt, id, int, json, timestamp } from "./columns";
 
 // Import users table first for foreign key references
-import { users, sessions } from "./models/auth";
+import { users, sessions, authIdentities } from "./models/auth";
 
 // Re-export auth models
-export { users, sessions };
-export type { UpsertUser, User } from "./models/auth";
+export { users, sessions, authIdentities };
+export type { UpsertUser, User, AuthIdentity } from "./models/auth";
 
 // Learning profile for user preferences
 export const learnerProfiles = sqliteTable("learner_profiles", {

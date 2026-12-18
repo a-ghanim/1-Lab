@@ -32,10 +32,22 @@ function PageLoader() {
 }
 
 function ProtectedRoute({ component: Component }: { component: React.ComponentType }) {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, error, retry } = useAuth();
 
   if (isLoading) {
     return <PageLoader />;
+  }
+
+  // A server or network failure is not the same as being signed out: say so, don't send them home.
+  if (error) {
+    return (
+      <div role="alert" className="min-h-screen flex flex-col items-center justify-center gap-4 bg-background px-6 text-center">
+        <p className="text-base">1Lab couldn't reach its server. Your work is safe.</p>
+        <button onClick={() => retry()} className="border border-border px-4 py-2 text-sm hover:bg-muted">
+          Try again
+        </button>
+      </div>
+    );
   }
 
   if (!isAuthenticated) {

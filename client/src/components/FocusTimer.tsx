@@ -212,6 +212,7 @@ export function FocusTimer({ courseId, moduleId, onSessionEnd, inline, onlyWhenA
         onClick={() => setIsOpen(true)}
         className="fixed bottom-6 right-6 lg:left-6 lg:right-auto p-4 bg-primary text-primary-foreground hover:opacity-90 transition-opacity z-50"
         whileTap={{ scale: 0.95 }}
+        aria-label="Open the focus timer"
         data-testid="button-open-focus-timer"
       >
         <Clock className="w-6 h-6" />

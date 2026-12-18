@@ -7,7 +7,7 @@ import { db } from "./db";
  * The public demo pays for its AI and runs on free daily allowances for database writes and
  * storage. Each visitor gets a share, and the demo as a whole has a daily cap. Reading the
  * sample course and answering its quizzes keeps working when the AI share is spent.
- * "Visitor" is an IP address, so people on one campus network share these numbers.
+ * "Visitor" is a signed-in account, or for guests an IP address (people on one network share it).
  */
 const DAILY = {
   course: { visitor: 15, everyone: 60 },
@@ -54,7 +54,11 @@ function countFor(day: string, scope: string): number {
 /** Takes one from the visitor's and the demo's allowance, or throws LimitReached. */
 export function spend(req: Request, kind: Allowance) {
   const day = new Date().toISOString().slice(0, 10);
-  const visitor = `${kind}:${req.headers["cf-connecting-ip"] ?? req.ip}`;
+  // A signed-in account has its own share, wherever it connects from; guests share by address
+  // (a guest is free to open, so a per-guest share would be no limit at all).
+  const user = req.user as { claims?: { sub?: string }; guest?: boolean } | undefined;
+  const who = user?.claims?.sub && user.guest === false ? `user:${user.claims.sub}` : (req.headers["cf-connecting-ip"] ?? req.ip);
+  const visitor = `${kind}:${who}`;
   const everyone = `${kind}:*`;
 
   if (countFor(day, visitor) >= DAILY[kind].visitor) throw new LimitReached(MESSAGES[kind][0]);
