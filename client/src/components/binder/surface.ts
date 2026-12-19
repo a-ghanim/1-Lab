@@ -21,7 +21,7 @@ import {
   type Scrap,
 } from "./model";
 import { PAPER } from "@/components/landing/PaperObjects";
-import { getDef, grain, sprite } from "./scraps";
+import { getDef, grain, rng, sprite } from "./scraps";
 
 export const RING_YS = [0.14, 0.3, 0.46, 0.9, 1.06, 1.22];
 const HOLE_R = 0.013;
@@ -68,9 +68,30 @@ export function uvToSide(side: number, u: number, v: number) {
   return { x: cu * SURFACE_W - ox, y: (1 - v) * SURFACE_H - oy };
 }
 
+/** Low-frequency tone variation: no sheet of paper is one flat colour. */
+function mottle(seed: number): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = 14;
+  c.height = 19;
+  const ctx = c.getContext("2d")!;
+  const img = ctx.createImageData(c.width, c.height);
+  const r = rng(seed);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = 214 + Math.floor(r() * 41);
+    img.data[i] = v;
+    img.data[i + 1] = v - 2;
+    img.data[i + 2] = v - 6;
+    img.data[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
 export class Surface {
   readonly canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
+  private through: HTMLCanvasElement | null = null;
+  private tone: HTMLCanvasElement;
 
   constructor(
     readonly side: number,
@@ -80,9 +101,41 @@ export class Surface {
     this.canvas.width = Math.round(SURFACE_W * ppu);
     this.canvas.height = Math.round(SURFACE_H * ppu);
     this.ctx = this.canvas.getContext("2d")!;
+    this.tone = mottle(side * 31 + 5);
   }
 
-  draw(scraps: Scrap[], selectedId: string | null) {
+  /** The other face's pieces, mirrored and soft, as they show through the sheet. */
+  private drawThrough(pieces: Scrap[], ox: number, oy: number) {
+    const { ppu: P } = this;
+    if (!this.through) {
+      this.through = document.createElement("canvas");
+      this.through.width = this.canvas.width;
+      this.through.height = this.canvas.height;
+    }
+    const tctx = this.through.getContext("2d")!;
+    tctx.clearRect(0, 0, this.through.width, this.through.height);
+    for (const s of [...pieces].sort((a, b) => a.z - b.z)) {
+      const def = getDef(s.kind);
+      if (!def) continue;
+      const sp = sprite(def, P);
+      tctx.save();
+      // The same spot on the other face is mirrored across the sheet.
+      tctx.translate((ox + PAGE_W - s.x) * P, (oy + s.y) * P);
+      tctx.rotate(-s.rot);
+      tctx.scale(-s.scale, s.scale);
+      tctx.drawImage(sp.canvas, -sp.canvas.width / 2, -sp.canvas.height / 2);
+      tctx.restore();
+    }
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha = 0.035;
+    ctx.globalCompositeOperation = "multiply";
+    ctx.filter = `blur(${Math.max(1.5, 0.0045 * P).toFixed(1)}px)`;
+    ctx.drawImage(this.through, 0, 0);
+    ctx.restore();
+  }
+
+  draw(scraps: Scrap[], selectedId: string | null, through: Scrap[] = []) {
     const { ctx, side, ppu: P } = this;
     const W = this.canvas.width;
     const H = this.canvas.height;
@@ -150,7 +203,41 @@ export class Surface {
       for (let gx = 0.05; gx < PAGE_W; gx += 0.05)
         for (let gy = 0.05; gy < PAGE_H; gy += 0.05) ctx.fillRect(px0 + gx * P - 1, py0 + gy * P - 1, 2, 2);
     }
-    grain(ctx, W, H, isCover ? 0.12 : 0.06);
+    // Tone: soft mottling, then grain.
+    ctx.save();
+    ctx.globalCompositeOperation = "multiply";
+    ctx.globalAlpha = isCover ? 0.35 : 0.22;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(this.tone, px0, py0, pw, ph);
+    ctx.restore();
+    grain(ctx, W, H, isCover ? 0.12 : 0.07);
+    if (!isCover) {
+      // Handled edges: a warm tint that fades in from each edge, stronger at the outer corners.
+      const e = 0.055 * P;
+      const warm = (a: number) => `rgba(140,104,52,${a})`;
+      const edges: [number, number, number, number, number][] = [
+        [px0, py0, px0, py0 + e, 0.09],
+        [px0, py0 + ph, px0, py0 + ph - e, 0.11],
+      ];
+      const outerX = left ? px0 : px0 + pw;
+      edges.push([outerX, py0, outerX + (left ? e : -e), py0, 0.12]);
+      for (const [x0, y0, x1, y1, a] of edges) {
+        const lg = ctx.createLinearGradient(x0, y0, x1, y1);
+        lg.addColorStop(0, warm(a));
+        lg.addColorStop(1, warm(0));
+        ctx.fillStyle = lg;
+        ctx.fillRect(px0, py0, pw, ph);
+      }
+      for (const cy of [py0, py0 + ph]) {
+        const rg = ctx.createRadialGradient(outerX, cy, 0, outerX, cy, 0.14 * P);
+        rg.addColorStop(0, warm(0.1));
+        rg.addColorStop(1, warm(0));
+        ctx.fillStyle = rg;
+        ctx.fillRect(px0, py0, pw, ph);
+      }
+      if (through.length) this.drawThrough(through, ox, oy);
+    }
     // Gutter shade toward the rings.
     const gx = left ? px0 + pw : px0;
     const g = ctx.createLinearGradient(gx, 0, gx + (left ? -1 : 1) * 0.12 * P, 0);
@@ -174,6 +261,10 @@ export class Surface {
       ctx.fillText(`1LAB ARCHIVE · ${folio}/${SIDE_COUNT - 2}`, outerX, py0 + ph - 0.03 * P);
     }
     ctx.restore();
+    // The cut edge of the sheet.
+    ctx.strokeStyle = isCover ? "rgba(40,40,40,0.18)" : "rgba(70,58,40,0.2)";
+    ctx.lineWidth = Math.max(1, 0.0014 * P);
+    ctx.strokeRect(px0 + 0.5, py0 + 0.5, pw - 1, ph - 1);
 
     // Pieces.
     const sorted = [...scraps].sort((a, b) => a.z - b.z);
@@ -191,9 +282,21 @@ export class Surface {
 
     // Ring holes, punched after the pieces so nothing covers them.
     if (!isCover) {
+      const hx = left ? px0 + pw - (RING_R - GUT) * P : px0 + (RING_R - GUT) * P;
+      // The ring wears a grey rim into the paper around each hole.
+      ctx.save();
+      for (const ry of RING_YS) {
+        const rg = ctx.createRadialGradient(hx, py0 + ry * P, HOLE_R * P, hx, py0 + ry * P, HOLE_R * P * 1.9);
+        rg.addColorStop(0, "rgba(60,52,40,0.28)");
+        rg.addColorStop(1, "rgba(60,52,40,0)");
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.arc(hx, py0 + ry * P, HOLE_R * P * 1.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
       ctx.save();
       ctx.globalCompositeOperation = "destination-out";
-      const hx = left ? px0 + pw - (RING_R - GUT) * P : px0 + (RING_R - GUT) * P;
       for (const ry of RING_YS) {
         ctx.beginPath();
         ctx.arc(hx, py0 + ry * P, HOLE_R * P, 0, Math.PI * 2);
