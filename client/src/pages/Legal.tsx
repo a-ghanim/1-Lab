@@ -209,7 +209,7 @@ export function Pricing() {
       <h2>Pro</h2>
       <ul>
         <li>$8 a month, plus any tax where you live</li>
-        <li>Up to 5 courses a day, and it keeps working when the free daily limit is full</li>
+        <li>Up to 5 courses a day, plus more module rewrites and AI answers</li>
         <li>Renews monthly. Cancel any time in Settings, under Plan</li>
         <li>
           Full refund within 14 days of a payment. See <Link href="/refunds">Refunds</Link>

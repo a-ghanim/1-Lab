@@ -1,25 +1,42 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
+import { Row } from "@/components/SettingsRow";
 
 export interface Billing {
   plan: string;
+  configured?: boolean;
   available: boolean;
   price: { amount: number; currency: string; interval: string } | null;
-  checkout: { clientToken: string; environment: "sandbox" | "production" } | null;
-  subscription: { status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null;
+  checkout: {
+    clientToken: string;
+    environment: "sandbox" | "production";
+  } | null;
+  subscription: {
+    status: string;
+    currentPeriodEnd: string | null;
+    cancelAtPeriodEnd: boolean;
+  } | null;
 }
 
-const dateFmt = new Intl.DateTimeFormat("en", { day: "numeric", month: "long", year: "numeric" });
+const dateFmt = new Intl.DateTimeFormat("en", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+const SUPPORT = "1lab-support@googlegroups.com";
 
-export function formatPrice(p: Billing["price"]) {
-  if (!p) return "";
-  const amount = new Intl.NumberFormat("en", {
+function amount(p: NonNullable<Billing["price"]>) {
+  return new Intl.NumberFormat("en", {
     style: "currency",
     currency: p.currency.toUpperCase(),
     minimumFractionDigits: p.amount % 100 ? 2 : 0,
   }).format(p.amount / 100);
-  return `${amount} a ${p.interval}`;
+}
+
+export function formatPrice(p: Billing["price"]) {
+  return p ? `${amount(p)} a ${p.interval}` : "";
 }
 
 export function useBilling() {
@@ -36,12 +53,17 @@ export function useBilling() {
 interface PaddleJs {
   Environment: { set(env: string): void };
   Initialize(options: { token: string; eventCallback?: (event: { name?: string }) => void }): void;
-  Checkout: { open(options: { transactionId: string; settings?: { successUrl?: string } }): void };
+  Checkout: {
+    open(options: { transactionId: string; settings?: { successUrl?: string } }): void;
+  };
 }
+
+// What the open checkout reports back: that it was paid, and that it was closed.
+const checkoutEvents = { completed: () => {}, closed: () => {} };
 
 // Paddle.js, loaded only when someone opens checkout, and set up once.
 let paddleReady: Promise<PaddleJs> | null = null;
-function loadPaddle(config: NonNullable<Billing["checkout"]>, onClose: () => void) {
+function loadPaddle(config: NonNullable<Billing["checkout"]>) {
   paddleReady ??= new Promise<PaddleJs>((resolve, reject) => {
     const script = document.createElement("script");
     script.src = "https://cdn.paddle.com/paddle/v2/paddle.js";
@@ -51,7 +73,8 @@ function loadPaddle(config: NonNullable<Billing["checkout"]>, onClose: () => voi
       Paddle.Initialize({
         token: config.clientToken,
         eventCallback: (event) => {
-          if (event.name === "checkout.closed") onClose();
+          if (event.name === "checkout.completed") checkoutEvents.completed();
+          if (event.name === "checkout.closed") checkoutEvents.closed();
         },
       });
       resolve(Paddle);
@@ -65,11 +88,12 @@ function loadPaddle(config: NonNullable<Billing["checkout"]>, onClose: () => voi
   return paddleReady;
 }
 
-let onCheckoutClosed = () => {};
-
-/** Opens Paddle's checkout over this page, or its billing page. */
+/** Opens Paddle's checkout over this page, or sends the person to Paddle's billing page. */
 export async function openBilling(kind: "checkout" | "portal", config?: Billing["checkout"]) {
-  const res = await fetch(`/api/billing/${kind}`, { method: "POST", credentials: "include" });
+  const res = await fetch(`/api/billing/${kind}`, {
+    method: "POST",
+    credentials: "include",
+  });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || "Couldn't open billing. Try again.");
   if (kind === "portal") {
@@ -77,28 +101,57 @@ export async function openBilling(kind: "checkout" | "portal", config?: Billing[
     return;
   }
   if (!config || !body.transactionId) throw new Error("Couldn't open checkout. Try again.");
-  const Paddle = await loadPaddle(config, () => onCheckoutClosed());
+  const Paddle = await loadPaddle(config);
   Paddle.Checkout.open({
     transactionId: body.transactionId,
-    settings: { successUrl: `${window.location.origin}/settings?billing=success` },
+    settings: {
+      successUrl: `${window.location.origin}/settings?billing=success`,
+    },
   });
 }
 
+// A payment still waiting for Paddle's webhook survives a reload for ten minutes, so the page doesn't
+// go back to offering Pro to someone who has just paid for it.
+const PENDING_KEY = "1lab-pro-pending";
+const PENDING_MS = 10 * 60 * 1000;
+function pendingNow() {
+  const t = Number(sessionStorage.getItem(PENDING_KEY));
+  return !!t && Date.now() - t < PENDING_MS;
+}
+function markPending() {
+  sessionStorage.setItem(PENDING_KEY, String(Date.now()));
+}
+
+const link = "underline underline-offset-4 hover:text-foreground";
+
 /**
- * The plan rows in Settings. `returned` is what Paddle sent the person back with: after a payment
+ * The Plan group in Settings. `returned` is what Paddle sent the person back with: after a payment
  * the plan changes only when Paddle's webhook arrives, so this waits for it and says so.
  */
 export function PlanSection({ returned }: { returned: "success" | "cancelled" | null }) {
-  const { data: billing, isLoading } = useBilling();
+  const { data: billing, isLoading, isError, refetch, isFetching } = useBilling();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [closedUnpaid, setClosedUnpaid] = useState(returned === "cancelled");
   const [waited, setWaited] = useState(0);
+  const [pending, setPending] = useState(() => {
+    if (returned === "success") markPending();
+    return pendingNow();
+  });
+  const actionRef = useRef<HTMLButtonElement>(null);
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+  const pitchId = useId();
 
   const pro = billing?.plan === "pro";
-  const confirming = returned === "success" && !pro && waited < 10;
+  const waiting = pending && !!billing && !pro;
+  const confirming = waiting && waited < 10;
 
-  // After checkout, ask again every two seconds (for up to 20 s) until the webhook has made it Pro.
+  useEffect(() => {
+    if (pro) sessionStorage.removeItem(PENDING_KEY);
+  }, [pro]);
+
+  // While waiting, ask again every two seconds (for up to 20 s) until the webhook has made it Pro.
   useEffect(() => {
     if (!confirming) return;
     const t = setTimeout(() => {
@@ -109,68 +162,249 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
     return () => clearTimeout(t);
   }, [confirming, waited, queryClient]);
 
+  // Coming back from Paddle lands at the top of Settings: bring the outcome into view and focus it.
+  const announced = useRef(false);
+  useEffect(() => {
+    if (announced.current || !returned || !billing || !noticeRef.current) return;
+    const el = noticeRef.current;
+    // After layout settles: the rest of Settings is still rendering in the same tick. Focus first, then jump
+    // (no smooth scroll: a page that has just loaded has nothing to animate from, and focus would cancel it).
+    const t = setTimeout(() => {
+      announced.current = true;
+      el.focus({ preventScroll: true });
+      // Leave room for the sticky header and the group's heading above the notice.
+      const top = el.getBoundingClientRect().top + window.scrollY - 120;
+      window.scrollTo({ top: Math.max(0, top), behavior: "instant" });
+    }, 100);
+    return () => clearTimeout(t);
+  }, [returned, billing]);
+
+  const restoreFocus = () => requestAnimationFrame(() => actionRef.current?.focus());
+
   const go = async (kind: "checkout" | "portal") => {
     setBusy(true);
     setError(null);
-    onCheckoutClosed = () => setBusy(false);
+    setClosedUnpaid(false);
+    let paid = false;
+    checkoutEvents.completed = () => {
+      paid = true;
+      markPending();
+      setWaited(0);
+      setPending(true);
+    };
+    checkoutEvents.closed = () => {
+      setBusy(false);
+      if (!paid) setClosedUnpaid(true);
+      restoreFocus();
+    };
     try {
       await openBilling(kind, billing?.checkout);
       // The portal leaves the page; the checkout stays open over it until paid or closed.
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
+      restoreFocus();
     }
   };
 
-  if (isLoading || !billing) return <div className="my-4 h-14 animate-pulse bg-muted" aria-hidden="true" />;
+  const checkAgain = () => {
+    setWaited(0);
+    queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
+    refetch();
+  };
 
-  const sub = billing.subscription;
-  const periodEnd = sub?.currentPeriodEnd ? dateFmt.format(new Date(sub.currentPeriodEnd)) : null;
-  let detail: string;
-  if (pro && sub?.status === "past_due") detail = "Your last payment didn't go through. Update your card to keep Pro.";
-  else if (pro && sub?.cancelAtPeriodEnd) detail = periodEnd ? `Ends on ${periodEnd}. You won't be charged again.` : "Ends at the close of this period.";
-  else if (pro) detail = `Up to 5 courses a day.${periodEnd ? ` Renews on ${periodEnd}.` : ""}`;
-  else detail = "Up to 3 courses a day.";
+  // The outcome of a checkout, above the row. The status element is in the page from the start, so
+  // screen readers announce its text when it arrives.
+  let notice: ReactNode = null;
+  let strong = false;
+  if (billing && returned === "success" && pro) {
+    notice = "Pro is on. You can write up to 5 courses a day now.";
+    strong = true;
+  } else if (waiting) {
+    notice = confirming
+      ? "Payment received. Turning on Pro…"
+      : "Payment received. Pro should turn on within a minute. Your receipt is in your email.";
+    strong = true;
+  } else if (billing && closedUnpaid && !pro) {
+    notice = "Checkout closed, so nothing was charged.";
+  }
+  const noticeEl = (
+    <p
+      ref={noticeRef}
+      role="status"
+      tabIndex={-1}
+      className={
+        notice
+          ? `mt-4 border px-4 py-3 text-sm outline-none ${strong ? "border-foreground" : "border-border"}`
+          : "sr-only"
+      }
+    >
+      {notice}
+    </p>
+  );
 
-  return (
-    <div className="py-4">
-      {returned === "success" && (
-        <p role="status" className="mb-4 border border-foreground px-4 py-3 text-sm">
-          {pro ? "Thanks. Pro is on." : confirming ? "Payment received. Turning on Pro…" : "Payment received. Pro can take a minute to turn on; reload this page shortly."}
-        </p>
-      )}
-      {returned === "cancelled" && (
-        <p role="status" className="mb-4 border border-border px-4 py-3 text-sm">
-          Checkout was cancelled, so nothing was charged.
-        </p>
-      )}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-        <div className="min-w-0">
-          <div className="text-sm font-medium">{pro ? "Pro" : "Free"}</div>
-          <div className={`mt-0.5 text-sm ${pro && sub?.status === "past_due" ? "text-destructive" : "text-muted-foreground"}`}>{detail}</div>
-        </div>
-        <div className="flex shrink-0 [&>*]:w-full sm:[&>*]:w-auto">
-          {pro ? (
-            <Button variant="outline" onClick={() => go("portal")} disabled={busy}>
-              {busy ? "Opening…" : sub?.status === "past_due" ? "Update card" : "Manage billing"}
-            </Button>
-          ) : billing.available ? (
-            <Button onClick={() => go("checkout")} disabled={busy}>
-              {busy ? "Opening checkout…" : `Upgrade to Pro · ${formatPrice(billing.price)}`}
-            </Button>
-          ) : (
-            <span className="text-sm text-muted-foreground">Pro isn't open yet.</span>
-          )}
-        </div>
+  let body: ReactNode;
+  if (isLoading) {
+    body = (
+      <div className="min-h-36 py-4" role="status" aria-label="Loading plan">
+        <div className="h-4 w-12 animate-pulse-soft bg-muted" />
+        <div className="mt-2 h-4 w-48 animate-pulse-soft bg-muted" />
+        <div className="mt-3 h-4 w-80 max-w-full animate-pulse-soft bg-muted" />
+        <div className="mt-2 h-4 w-64 max-w-full animate-pulse-soft bg-muted" />
       </div>
-      {!pro && billing.available && (
-        <p className="mt-2 text-sm text-muted-foreground">Pro writes up to 5 courses a day, and keeps working when the free daily limit is full. Cancel any time.</p>
-      )}
-      {error && (
-        <p role="alert" className="mt-2 text-sm text-destructive">
-          {error}
-        </p>
-      )}
+    );
+  } else if (isError || !billing) {
+    body = (
+      <Row
+        label="Plan"
+        detail={
+          <span role="alert" className="text-destructive">
+            Couldn't load your plan.
+          </span>
+        }
+      >
+        <Button variant="outline" onClick={() => refetch()} disabled={isFetching}>
+          {isFetching ? "Trying…" : "Try again"}
+        </Button>
+      </Row>
+    );
+  } else {
+    const sub = billing.subscription;
+    const periodEnd = sub?.currentPeriodEnd ? dateFmt.format(new Date(sub.currentPeriodEnd)) : null;
+    const priceWithTax = billing.price ? `${amount(billing.price)} plus any tax` : null;
+    const onPaddle = "on Paddle's site";
+
+    let label: ReactNode = pro ? "Pro" : "Free";
+    let detail: ReactNode;
+    let action: ReactNode = null;
+
+    if (waiting) {
+      label = confirming ? "Pro · Turning on" : "Pro · Not on yet";
+      detail = "You're on Free until it turns on.";
+      if (!confirming) {
+        action = (
+          <Button ref={actionRef} variant="outline" onClick={checkAgain} disabled={isFetching}>
+            {isFetching ? "Checking…" : "Check again"}
+          </Button>
+        );
+      }
+    } else if (pro && sub?.status === "past_due") {
+      label = "Pro · Payment failed";
+      detail = (
+        <span className="text-destructive">
+          Your last payment didn't go through. Paddle will retry it for a short time; update your payment method to keep
+          Pro.
+          {sub.cancelAtPeriodEnd && periodEnd ? ` Pro ends on ${periodEnd} either way.` : ""}
+        </span>
+      );
+      action = (
+        <Button ref={actionRef} onClick={() => go("portal")} disabled={busy}>
+          {busy ? "Opening Paddle…" : "Update payment method"}
+        </Button>
+      );
+    } else if (pro) {
+      const ending = !!sub?.cancelAtPeriodEnd;
+      detail = (
+        <>
+          {ending ? (
+            `Pro stays on until ${periodEnd ?? "the end of this period"}. You won't be charged again.`
+          ) : periodEnd ? (
+            <>
+              Renews on {periodEnd}
+              {priceWithTax && (
+                <>
+                  {" "}
+                  at <span className="whitespace-nowrap">{priceWithTax}</span>
+                </>
+              )}
+              .<span className="block">Up to 5 courses a day.</span>
+            </>
+          ) : (
+            "Up to 5 courses a day."
+          )}
+          <span className="mt-1 block">
+            {ending
+              ? `Invoices are in Manage billing, ${onPaddle}.`
+              : `Cancel, change your payment method or get invoices in Manage billing, ${onPaddle}.`}
+          </span>
+        </>
+      );
+      action = (
+        <Button ref={actionRef} variant="outline" onClick={() => go("portal")} disabled={busy}>
+          {busy ? "Opening Paddle…" : "Manage billing"}
+        </Button>
+      );
+    } else if (billing.available && billing.price) {
+      detail = (
+        <>
+          Up to 3 courses a day.
+          <span id={pitchId} className="block">
+            <span className="mt-2 block">
+              Pro writes up to 5 courses a day, with more module rewrites and AI answers.
+            </span>
+            <span className="mt-2 block">
+              {formatPrice(billing.price)} plus any tax. Cancel any time; full refund within 14 days. Paddle takes the
+              payment.{" "}
+              <span className="whitespace-nowrap">
+                <Link href="/pricing" className={link}>
+                  Pricing
+                </Link>
+                {" · "}
+                <Link href="/refunds" className={link}>
+                  Refunds
+                </Link>
+              </span>
+            </span>
+          </span>
+        </>
+      );
+      action = (
+        <Button ref={actionRef} onClick={() => go("checkout")} disabled={busy} aria-describedby={pitchId}>
+          {busy ? (
+            "Opening checkout…"
+          ) : (
+            <>
+              Upgrade to Pro<span aria-hidden="true">·</span>
+              <span className="sr-only">,</span>
+              {formatPrice(billing.price)}
+            </>
+          )}
+        </Button>
+      );
+    } else if (billing.configured) {
+      detail = "Up to 3 courses a day. Couldn't load Pro's price just now.";
+      action = (
+        <Button ref={actionRef} variant="outline" onClick={() => refetch()} disabled={isFetching}>
+          {isFetching ? "Trying…" : "Try again"}
+        </Button>
+      );
+    } else {
+      detail = "Up to 3 courses a day. Pro isn't open yet.";
+    }
+
+    body = (
+      <>
+        <Row label={label} detail={detail}>
+          {action}
+        </Row>
+        {error && (
+          <p role="alert" className="-mt-1 pb-4 text-sm text-destructive">
+            {error} If it keeps happening, email{" "}
+            <a href={`mailto:${SUPPORT}`} className="whitespace-nowrap underline underline-offset-4">
+              {SUPPORT}
+            </a>
+            .
+          </p>
+        )}
+      </>
+    );
+  }
+
+  // One child for the Group's divided list, so the notice and error don't get dividers of their own.
+  return (
+    <div>
+      {noticeEl}
+      {body}
     </div>
   );
 }

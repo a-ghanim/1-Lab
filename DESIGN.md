@@ -11,7 +11,7 @@ colors:
   muted: "hsl(48 15% 91%)"
   muted-foreground: "hsl(0 0% 40%)"
   border: "hsl(48 10% 83%)"
-  destructive: "hsl(0 84% 60%)"
+  destructive: "hsl(0 72% 45%)"
   background-dark: "hsl(0 0% 7%)"
   foreground-dark: "hsl(48 20% 92%)"
   card-dark: "hsl(0 0% 10%)"
