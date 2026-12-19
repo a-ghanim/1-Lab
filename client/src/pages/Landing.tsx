@@ -490,11 +490,12 @@ export default function Landing() {
             Free: up to 3 courses a day (1 as a guest). Pro: up to 5 a day, $8 a month plus any tax.
           </p>
         </div>
-        <footer className="page-shell flex items-center justify-between py-6 border-t border-background/15 text-sm text-background/60">
-          <Logo inverted className="text-background" />
-          <span className="flex gap-4">
+        <footer className="page-shell flex items-start justify-between gap-6 py-6 border-t border-background/15 text-sm text-background/60">
+          <Logo inverted className="text-background shrink-0" />
+          <span className="flex flex-wrap justify-end gap-x-4 gap-y-2 whitespace-nowrap">
             <a href="/privacy" className="hover:text-background">Privacy</a>
             <a href="/terms" className="hover:text-background">Terms</a>
+            <a href="/binder" className="hover:text-background">Field Archive</a>
             <a href="/pricing" className="hover:text-background">Pricing</a>
             <a href="/refunds" className="hover:text-background">Refunds</a>
             <a href="mailto:1lab-support@googlegroups.com" className="hover:text-background">Contact</a>
