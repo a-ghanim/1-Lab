@@ -13,7 +13,7 @@ Type any topic and 1Lab writes you a course on it: an outline, then every module
 - Answers questions from sources you add, as text or links.
 - Makes flashcards from a lesson and schedules reviews with SM-2 spaced repetition.
 - Tracks progress, notes, bookmarks, folders, streaks and weekly goals, with public share links and completion certificates.
-- Field Archive (`/binder`): a WebGL spiral-bound notebook of scrapbook pages, with page turning, a scrap tray, your own photos, and orbit and fan views.
+- Field Archive (`/binder`): a WebGL spiral-bound notebook of scrapbook pages, with page turning, a scrap tray, your own photos, and orbit and fan views. Inspired by the archival binder by [imtsh.search](https://www.instagram.com/imtsh.search/).
 
 ## How it works
 
