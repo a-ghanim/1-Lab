@@ -375,7 +375,7 @@ export default function Binder() {
         ref={hostRef}
         className="absolute inset-0"
         role="img"
-        aria-label="A metal ring binder of scrapbook pages. Use the bar below or the arrow keys to open it and turn pages."
+        aria-label="A spiral-bound notebook of scrapbook pages. Use the bar below or the arrow keys to open it and turn pages."
       />
 
       <div ref={topRef} className="absolute top-0 inset-x-0 pointer-events-none">

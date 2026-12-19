@@ -1,15 +1,20 @@
-// The binder in WebGL: a brushed-metal cover on a hinge, ring-bound pages that bend as they turn,
+// The notebook in WebGL: card covers and pages on a wire coil, pages that bend as they turn,
 // and the modes that act on them (turn, stick, orbit, fan).
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import {
   BinderStore,
+  COIL_PITCH,
+  COVER_D,
+  COVER_T,
+  DZ,
   GUT,
   MARGIN,
   PAGE_COUNT,
   PAGE_H,
   PAGE_W,
+  PIVOT_Z,
   RING_R,
   SECTION_START,
   SIDE_COUNT,
@@ -20,7 +25,7 @@ import {
 } from "./model";
 import { PAPER } from "@/components/landing/PaperObjects";
 import { getDef, rng } from "./scraps";
-import { RING_YS, SURFACE_H, SURFACE_W, Surface, hitTest, uvToSide, type Hit } from "./surface";
+import { COVER_HOLE_IN, HOLE_YS, SURFACE_H, SURFACE_W, Surface, hitTest, uvToSide, type Hit } from "./surface";
 
 export type Mode = "turn" | "stick" | "orbit";
 
@@ -37,19 +42,22 @@ export type ScrapOp = "rotL" | "rotR" | "smaller" | "larger" | "forward" | "back
 
 // ---------- layout constants ----------
 
-const PIVOT_Z = 0.004;
-const DZ = 0.0026;
 const SEG = 44;
-const COVER_T = 0.016;
-const COVER_HINGE_X = -GUT;
-const COVER_RIGHT = GUT + PAGE_W + 0.05;
-const COVER_W = COVER_RIGHT - COVER_HINGE_X;
-const COVER_H = PAGE_H + 0.07;
-const COVER_CLOSED_Z = PIVOT_Z + RING_R + 0.012 + COVER_T / 2;
-const COVER_OPEN_Z = -COVER_T / 2;
-const COVER_PIVOT_Z = (COVER_CLOSED_Z + COVER_OPEN_Z) / 2;
-const COVER_D = (COVER_CLOSED_Z - COVER_OPEN_Z) / 2;
-const SPINE_X0 = -0.09;
+/** The covers start where the pages do and stand a little proud of them on the other three sides. */
+const COVER_LEFT = GUT;
+const COVER_RIGHT = GUT + PAGE_W + 0.025;
+const COVER_W = COVER_RIGHT - COVER_LEFT;
+const COVER_H = PAGE_H + 0.04;
+/** The coil's axis runs through the middle of the closed book; everything turns around it. */
+const AXIS_Z = COVER_D - COVER_T / 2;
+const COVER_CLOSED_Z = AXIS_Z + COVER_D;
+const WIRE_R = 0.0026;
+/** How far a point on the coil drops for each radian it goes round. */
+const COIL_DROP = COIL_PITCH / (Math.PI * 2);
+/** A turned page has slid this far down the coil. */
+const LEFT_DROP = COIL_DROP * Math.PI;
+/** The covers' holes sit this far round the coil from the pages' plane. */
+const COVER_HOLE_A = Math.atan2(COVER_D, COVER_HOLE_IN + GUT);
 const PAGE_REACH = GUT + PAGE_W;
 const FOV = 28;
 
@@ -60,91 +68,157 @@ const oppositeSide = (side: number) => (side <= 0 || side >= SIDE_COUNT - 1 ? nu
 
 // ---------- materials ----------
 
-function brushedMetal(size = 1024): HTMLCanvasElement {
+/** Kraft board for the covers: warm card with fibres and an uneven tone, punched for the coil. */
+function coverTexture(label: boolean): HTMLCanvasElement {
+  const P = 900;
   const c = document.createElement("canvas");
-  c.width = c.height = size;
+  c.width = Math.round(COVER_W * P);
+  c.height = Math.round(COVER_H * P);
   const ctx = c.getContext("2d")!;
-  ctx.fillStyle = "#8e9196";
-  ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < size * 3; i++) {
-    const y = Math.random() * size;
-    const l = 105 + Math.random() * 110;
-    ctx.fillStyle = `rgba(${l},${l + 2},${l + 5},${0.05 + Math.random() * 0.12})`;
-    ctx.fillRect(Math.random() * size - size * 0.3, y, size * (0.2 + Math.random() * 0.9), 1 + Math.random() * 1.2);
+  const W = c.width;
+  const H = c.height;
+  const r = rng(label ? 17 : 29);
+  ctx.fillStyle = "#b38c58";
+  ctx.fillRect(0, 0, W, H);
+  // Uneven tone: big soft blotches, lighter and darker.
+  for (let i = 0; i < 40; i++) {
+    const x = r() * W;
+    const y = r() * H;
+    const rad = (0.08 + r() * 0.25) * W;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    const tone = r() < 0.5 ? "255,236,200" : "90,60,25";
+    g.addColorStop(0, `rgba(${tone},${0.03 + r() * 0.05})`);
+    g.addColorStop(1, `rgba(${tone},0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
   }
-  const g = ctx.createRadialGradient(size * 0.35, size * 0.3, 0, size * 0.5, size * 0.5, size * 0.8);
-  g.addColorStop(0, "rgba(255,255,255,0.14)");
-  g.addColorStop(1, "rgba(0,0,0,0.2)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  return c;
-}
+  // Fibres.
+  for (let i = 0; i < 5200; i++) {
+    const x = r() * W;
+    const y = r() * H;
+    const a = r() * Math.PI;
+    const len = 3 + r() * 14;
+    ctx.strokeStyle = r() < 0.6 ? `rgba(70,45,15,${0.06 + r() * 0.1})` : `rgba(255,240,210,${0.08 + r() * 0.12})`;
+    ctx.lineWidth = 0.6 + r() * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+    ctx.stroke();
+  }
+  // Scuffed, slightly darker edges.
+  const e = 0.03 * W;
+  for (const [x0, y0, x1, y1] of [
+    [0, 0, 0, e],
+    [0, H, 0, H - e],
+    [W, 0, W - e, 0],
+  ]) {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, "rgba(60,38,12,0.22)");
+    g.addColorStop(1, "rgba(60,38,12,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
 
-function plateTexture(): HTMLCanvasElement {
-  const c = document.createElement("canvas");
-  c.width = 1024;
-  c.height = 220;
-  const ctx = c.getContext("2d")!;
-  ctx.drawImage(brushedMetal(512), 0, 0, 1024, 220);
-  ctx.fillStyle = "rgba(20,20,22,0.35)";
-  ctx.fillRect(0, 0, 1024, 220);
-  ctx.strokeStyle = "rgba(0,0,0,0.6)";
-  ctx.lineWidth = 6;
-  ctx.strokeRect(8, 8, 1008, 204);
-  // Debossed mark and title: a dark fill with a light lower lip.
-  const s = 4.2;
-  const mx = 90;
-  const my = 44;
-  const mark = (dx: number, dy: number, fill: string) => {
-    ctx.fillStyle = fill;
-    ctx.fillRect(mx + dx, my + dy, 32 * s, 32 * s);
-  };
-  mark(0, 2, "rgba(255,255,255,0.18)");
-  mark(0, 0, "#1d1d1f");
-  ctx.fillStyle = "#6c6e72";
-  ctx.fillRect(mx + 14 * s, my + 6 * s, 7 * s, 20 * s);
-  ctx.fillStyle = PAPER.vermilion;
-  ctx.beginPath();
-  ctx.moveTo(mx + 14 * s, my + 6 * s);
-  ctx.lineTo(mx + 14 * s, my + 13.5 * s);
-  ctx.lineTo(mx + 7.5 * s, my + 13.5 * s);
-  ctx.fill();
-  ctx.font = "700 92px Inter, sans-serif";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = "rgba(255,255,255,0.2)";
-  ctx.fillText("FIELD ARCHIVE", 270, 113);
-  ctx.fillStyle = "#1b1b1d";
-  ctx.fillText("FIELD ARCHIVE", 270, 110);
-  return c;
-}
+  if (label) {
+    // A plain paper label, stuck on a touch crooked.
+    const lw = 0.5 * W;
+    const lh = 0.17 * H;
+    ctx.save();
+    ctx.translate(0.56 * W, 0.2 * H);
+    ctx.rotate(-0.008);
+    ctx.shadowColor = "rgba(40,25,5,0.35)";
+    ctx.shadowBlur = 0.006 * W;
+    ctx.shadowOffsetY = 0.002 * W;
+    ctx.fillStyle = "#f1eee6";
+    ctx.fillRect(-lw / 2, -lh / 2, lw, lh);
+    ctx.shadowColor = "transparent";
+    ctx.strokeStyle = "rgba(29,29,27,0.75)";
+    ctx.lineWidth = 0.0025 * W;
+    ctx.strokeRect(-lw / 2 + 0.018 * W, -lh / 2 + 0.018 * W, lw - 0.036 * W, lh - 0.036 * W);
+    // The 1Lab mark.
+    const s = 0.0026 * W;
+    const mx = -lw / 2 + 0.05 * W;
+    const my = -lh / 2 + 0.05 * W;
+    ctx.fillStyle = "#1d1d1f";
+    ctx.fillRect(mx, my, 32 * s, 32 * s);
+    ctx.fillStyle = "#f1eee6";
+    ctx.fillRect(mx + 14 * s, my + 6 * s, 7 * s, 20 * s);
+    ctx.fillStyle = PAPER.vermilion;
+    ctx.beginPath();
+    ctx.moveTo(mx + 14 * s, my + 6 * s);
+    ctx.lineTo(mx + 14 * s, my + 13.5 * s);
+    ctx.lineTo(mx + 7.5 * s, my + 13.5 * s);
+    ctx.fill();
+    ctx.fillStyle = "#1d1d1f";
+    ctx.textBaseline = "alphabetic";
+    ctx.font = `700 ${0.04 * W}px Inter, sans-serif`;
+    ctx.fillText("FIELD ARCHIVE", mx + 40 * s, my + 29 * s);
+    ctx.font = `500 ${0.022 * W}px Inter, sans-serif`;
+    ctx.fillStyle = "rgba(29,29,27,0.7)";
+    const baseY = lh / 2 - 0.05 * W;
+    ctx.fillText("NO.", mx, baseY);
+    ctx.fillText("KEPT BY", mx + 0.16 * W, baseY);
+    ctx.strokeStyle = "rgba(29,29,27,0.45)";
+    ctx.lineWidth = 0.0015 * W;
+    ctx.beginPath();
+    ctx.moveTo(mx + 0.055 * W, baseY + 0.004 * W);
+    ctx.lineTo(mx + 0.13 * W, baseY + 0.004 * W);
+    ctx.moveTo(mx + 0.28 * W, baseY + 0.004 * W);
+    ctx.lineTo(lw / 2 - 0.05 * W, baseY + 0.004 * W);
+    ctx.stroke();
+    // Handwritten number.
+    ctx.fillStyle = "#26324a";
+    ctx.font = `italic 500 ${0.04 * W}px Georgia, serif`;
+    ctx.fillText("07", mx + 0.07 * W, baseY - 0.002 * W);
+    ctx.restore();
+  }
 
-function tagTexture(fill: string, text: string, textColor: string) {
-  const c = document.createElement("canvas");
-  c.width = 128;
-  c.height = 200;
-  const ctx = c.getContext("2d")!;
-  ctx.fillStyle = fill;
-  ctx.fillRect(0, 0, 128, 200);
-  ctx.fillStyle = textColor;
-  ctx.font = "600 34px Inter, sans-serif";
+  // Holes for the coil.
+  const hx = COVER_HOLE_IN * P;
+  const top = (COVER_H - PAGE_H) / 2;
   ctx.save();
-  ctx.translate(70, 100);
-  ctx.rotate(Math.PI / 2);
-  ctx.textAlign = "center";
-  ctx.fillText(text, 0, 0);
+  for (const hy of HOLE_YS) {
+    const y = (top + hy) * P;
+    const g = ctx.createRadialGradient(hx, y, 0.008 * P, hx, y, 0.014 * P);
+    g.addColorStop(0, "rgba(50,30,8,0.35)");
+    g.addColorStop(1, "rgba(50,30,8,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(hx, y, 0.014 * P, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalCompositeOperation = "destination-out";
+  for (const hy of HOLE_YS) {
+    ctx.beginPath();
+    ctx.arc(hx, (top + hy) * P, 0.008 * P, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  return c;
+}
+
+/** A helix around the coil's axis: one turn per hole, crossing the pages' plane at each hole. */
+class CoilCurve extends THREE.Curve<THREE.Vector3> {
+  constructor(
+    private a0: number,
+    private a1: number,
+    private y0: number,
+  ) {
+    super();
+  }
+  getPoint(t: number, target = new THREE.Vector3()) {
+    const a = this.a0 + (this.a1 - this.a0) * t;
+    return target.set(RING_R * Math.cos(a), this.y0 - COIL_DROP * a, AXIS_Z + RING_R * Math.sin(a));
+  }
 }
 
 // ---------- page geometry ----------
 
 const ROWS = 12;
-// Near the rings the paper drapes down to the stack: its angle starts at -DRAPE_A and eases to flat.
-const DRAPE_A = 0.07;
+// Near the coil the paper eases down to the stack: its angle starts at -DRAPE_A and eases to flat.
+const DRAPE_A = 0.02;
 const DRAPE_L = 0.16;
-/** How far below the ring centre the drape leaves a lying page. */
+/** How far the drape lowers a lying page. */
 const DRAPE_DROP = (DRAPE_A * DRAPE_L) / 3;
 // Paper cockle: a faint shared wave, so stacked pages stay parallel. Zero at the edges, where pages line up.
 const COCKLE = 0.0016;
@@ -160,7 +234,7 @@ function smoothEdge(d: number, w: number) {
   return t * t * (3 - 2 * t);
 }
 
-/** Height of the paper's wave at distance `s` from the ring centre and height `y`. */
+/** Height of the paper's wave at distance `s` from the coil's axis and height `y`. */
 function cockle(s: number, y: number) {
   const edge =
     smoothEdge(GUT + PAGE_W - s, 0.09) * smoothEdge(PAGE_H / 2 - Math.abs(y), 0.09) * smoothEdge(s - GUT - DRAPE_L, 0.1);
@@ -170,9 +244,9 @@ function cockle(s: number, y: number) {
 }
 
 /**
- * Bends a page lying along +x from the ring centre. `theta` turns it over; `bend` curls its free edge;
+ * Bends a page lying along +x from the coil's axis. `theta` turns it over; `bend` curls its free edge;
  * `twist` lets one corner lead (positive: the top corner turns ahead). Lying pages also drape from
- * the rings and carry the cockle; both fade out as the page stands up.
+ * the coil and carry the cockle; both fade out as the page stands up.
  */
 function bendGeometry(g: THREE.BufferGeometry, theta: number, bend: number, offset: number, twist: number) {
   const pos = g.attributes.position as THREE.BufferAttribute;
@@ -323,7 +397,6 @@ export class BinderEngine {
   private coverTarget = 0;
   private coverVel = 0;
   private coverDragging = false;
-  private spine: THREE.Mesh;
   private pickables: THREE.Object3D[] = [];
   private coverMeshes = new Set<THREE.Object3D>();
   private mode: Mode = "turn";
@@ -377,8 +450,7 @@ export class BinderEngine {
 
     this.buildLights();
     this.buildCovers();
-    this.spine = this.buildSpine();
-    this.buildRings();
+    this.buildCoil();
     this.buildPages();
 
     this.unsub = this.store.subscribe((c) => {
@@ -422,24 +494,15 @@ export class BinderEngine {
     this.scene.add(rim);
 
     const catcher = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.ShadowMaterial({ opacity: 0.55 }));
-    catcher.position.z = -COVER_T - 0.02;
+    // The table: the coil, which wraps under the back cover, rests on it.
+    catcher.position.z = Math.min(-COVER_T, AXIS_Z - RING_R - WIRE_R) - 0.001;
     catcher.receiveShadow = true;
     this.scene.add(catcher);
     this.disposables.push(catcher.geometry, catcher.material as THREE.Material);
   }
 
-  private metalMaterial() {
-    const tex = new THREE.CanvasTexture(brushedMetal());
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-    const rough = new THREE.CanvasTexture(brushedMetal(512));
-    const m = new THREE.MeshStandardMaterial({ map: tex, roughnessMap: rough, metalness: 0.65, roughness: 0.5, color: 0xc4c7cc });
-    this.disposables.push(tex, rough, m);
-    return m;
-  }
-
-  private chrome() {
-    const m = new THREE.MeshStandardMaterial({ color: 0xd8dbe0, metalness: 1, roughness: 0.22 });
+  private wireMaterial() {
+    const m = new THREE.MeshStandardMaterial({ color: 0xc9ccd1, metalness: 1, roughness: 0.3 });
     this.disposables.push(m);
     return m;
   }
@@ -497,190 +560,114 @@ export class BinderEngine {
     }
   }
 
+  private coverMaterial(label: boolean, side: THREE.Side) {
+    const tex = new THREE.CanvasTexture(coverTexture(label));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    const m = new THREE.MeshStandardMaterial({
+      map: tex,
+      alphaTest: 0.5,
+      side,
+      roughness: 0.9,
+      metalness: 0,
+      normalMap: this.paperNormal,
+      normalScale: new THREE.Vector2(0.4, 0.4),
+    });
+    this.disposables.push(tex, m);
+    return m;
+  }
+
   private buildCovers() {
     this.makeSurfaces();
-    const metal = this.metalMaterial();
-    const edge = new THREE.MeshStandardMaterial({ color: 0x3a3b3e, metalness: 0.3, roughness: 0.7 });
-    this.disposables.push(edge);
-    const chrome = this.chrome();
+    const edge = new THREE.MeshStandardMaterial({ color: 0x8a6436, roughness: 0.95, metalness: 0 });
+    const hidden = new THREE.MeshBasicMaterial({ visible: false });
+    this.disposables.push(edge, hidden);
+    // Each board is an edge box with its faces left off, so the punched holes show through.
+    const boardGeo = new THREE.BoxGeometry(COVER_W, COVER_H, COVER_T);
+    const faceGeo = new THREE.PlaneGeometry(COVER_W, COVER_H);
+    this.disposables.push(boardGeo, faceGeo);
+    const midX = COVER_LEFT + COVER_W / 2;
 
-    // Back cover, fixed.
-    const backGeo = new THREE.BoxGeometry(COVER_RIGHT - SPINE_X0, COVER_H, COVER_T);
-    const back = new THREE.Mesh(backGeo, [edge, edge, edge, edge, metal, metal]);
-    back.position.set((COVER_RIGHT + SPINE_X0) / 2, 0, -COVER_T / 2);
+    // Back cover, fixed. It sits below the coil's axis, so its holes are a little way round the coil.
+    const backY = COIL_DROP * COVER_HOLE_A;
+    const back = new THREE.Mesh(boardGeo, [edge, edge, edge, edge, hidden, hidden]);
+    back.position.set(midX, backY, -COVER_T / 2);
     back.castShadow = back.receiveShadow = true;
-    this.scene.add(back);
-    this.disposables.push(backGeo);
+    const plain = this.coverMaterial(false, THREE.BackSide);
+    const plainUp = this.coverMaterial(false, THREE.FrontSide);
+    const backOut = new THREE.Mesh(faceGeo, plain);
+    backOut.position.set(midX, backY, -COVER_T);
+    const backTop = new THREE.Mesh(faceGeo, plainUp);
+    backTop.position.set(midX, backY, 0);
+    backTop.receiveShadow = true;
+    this.scene.add(back, backOut, backTop);
 
     const lining = pageGeometry();
     const backIn = new THREE.Mesh(lining, this.surfaceMaterial(SIDE_COUNT - 1, false, THREE.FrontSide));
-    backIn.position.z = 0.0015;
+    backIn.position.set(0, backY, 0.0008);
     backIn.receiveShadow = true;
+    backIn.castShadow = true;
+    backIn.customDepthMaterial = this.depthMaterial(this.textures[SIDE_COUNT - 1]);
     backIn.userData.side = SIDE_COUNT - 1;
     this.scene.add(backIn);
     this.pickables.push(backIn);
     this.disposables.push(lining);
 
-    // Front cover on its hinge.
-    this.coverPivot.position.set(COVER_HINGE_X, 0, COVER_PIVOT_Z);
+    // Front cover, turning on the coil like a page.
+    this.coverPivot.position.set(0, 0, AXIS_Z);
     this.scene.add(this.coverPivot);
-    const frontGeo = new THREE.BoxGeometry(COVER_W, COVER_H, COVER_T);
-    const front = new THREE.Mesh(frontGeo, [edge, edge, edge, edge, metal, metal]);
-    front.position.set(COVER_W / 2, 0, COVER_D);
+    const front = new THREE.Mesh(boardGeo, [edge, edge, edge, edge, hidden, hidden]);
+    front.position.set(midX, 0, COVER_D);
     front.castShadow = front.receiveShadow = true;
     this.coverPivot.add(front);
-    this.disposables.push(frontGeo);
     this.coverMeshes.add(front);
     this.pickables.push(front);
 
+    const outerMat = this.coverMaterial(true, THREE.FrontSide);
+    const outer = new THREE.Mesh(faceGeo, outerMat);
+    outer.position.set(midX, 0, COVER_D + COVER_T / 2);
+    outer.castShadow = outer.receiveShadow = true;
+    outer.customDepthMaterial = this.depthMaterial(outerMat.map!);
+    this.coverPivot.add(outer);
+    this.coverMeshes.add(outer);
+    this.pickables.push(outer);
+
+    const boardIn = new THREE.Mesh(faceGeo, plain);
+    boardIn.position.set(midX, 0, COVER_D - COVER_T / 2);
+    boardIn.receiveShadow = true;
+    this.coverPivot.add(boardIn);
+    this.coverMeshes.add(boardIn);
+
     const innerGeo = new THREE.PlaneGeometry(SURFACE_W, SURFACE_H);
-    innerGeo.translate(SURFACE_W / 2, 0, 0);
+    innerGeo.translate(GUT + SURFACE_W / 2, 0, 0);
     const inner = new THREE.Mesh(innerGeo, this.surfaceMaterial(0, true, THREE.BackSide));
-    inner.position.z = COVER_D - COVER_T / 2 - 0.0015;
+    inner.position.z = COVER_D - COVER_T / 2 - 0.0008;
     inner.receiveShadow = true;
     inner.userData.side = 0;
     this.coverPivot.add(inner);
     this.pickables.push(inner);
     this.disposables.push(innerGeo);
-
-    const top = COVER_D + COVER_T / 2;
-    // Nameplate.
-    const plateTex = new THREE.CanvasTexture(plateTexture());
-    plateTex.colorSpace = THREE.SRGBColorSpace;
-    plateTex.anisotropy = 8;
-    const plateMat = new THREE.MeshStandardMaterial({ map: plateTex, metalness: 0.7, roughness: 0.45 });
-    const plateGeo = new THREE.BoxGeometry(0.56, 0.12, 0.008);
-    const plate = new THREE.Mesh(plateGeo, [edge, edge, edge, edge, plateMat, edge]);
-    plate.position.set(COVER_W * 0.55, COVER_H / 2 - 0.2, top + 0.004);
-    plate.castShadow = true;
-    this.coverPivot.add(plate);
-    this.disposables.push(plateTex, plateMat, plateGeo);
-    this.coverMeshes.add(plate);
-
-    // Rivets, hinges and the fold groove.
-    const rivetGeo = new THREE.CylinderGeometry(0.011, 0.012, 0.006, 20);
-    rivetGeo.rotateX(Math.PI / 2);
-    this.disposables.push(rivetGeo);
-    const rivets: [number, number][] = [
-      [0.035, COVER_H / 2 - 0.035],
-      [COVER_W - 0.035, COVER_H / 2 - 0.035],
-      [0.035, -COVER_H / 2 + 0.035],
-      [COVER_W - 0.035, -COVER_H / 2 + 0.035],
-      [COVER_W * 0.55 - 0.26, COVER_H / 2 - 0.2],
-      [COVER_W * 0.55 + 0.26, COVER_H / 2 - 0.2],
-    ];
-    rivets.forEach(([x, y]) => {
-      const r = new THREE.Mesh(rivetGeo, chrome);
-      r.position.set(x, y, top + (Math.abs(y - (COVER_H / 2 - 0.2)) < 0.01 ? 0.009 : 0.003));
-      this.coverPivot.add(r);
-    });
-    const grooveGeo = new THREE.BoxGeometry(0.006, COVER_H - 0.06, 0.002);
-    const groove = new THREE.Mesh(grooveGeo, edge);
-    groove.position.set(0.095, 0, top + 0.0005);
-    this.coverPivot.add(groove);
-    this.disposables.push(grooveGeo);
-    const hingeGeo = new THREE.BoxGeometry(0.075, 0.13, 0.012);
-    this.disposables.push(hingeGeo);
-    [0.32, -0.42].forEach((y) => {
-      const h = new THREE.Mesh(hingeGeo, chrome);
-      h.position.set(0.0, y, top + 0.004);
-      h.castShadow = true;
-      this.coverPivot.add(h);
-      [-0.03, 0.03].forEach((dy) => {
-        const r = new THREE.Mesh(rivetGeo, edge);
-        r.scale.setScalar(0.6);
-        r.position.set(0.015, y + dy, top + 0.011);
-        this.coverPivot.add(r);
-      });
-    });
-
-    // A wire strap across the cover with a bead and two tags on it.
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0.05, 0.27, top + 0.012),
-      new THREE.Vector3(0.3, 0.2, top + 0.018),
-      new THREE.Vector3(0.65, 0.04, top + 0.016),
-      new THREE.Vector3(COVER_W - 0.004, -0.12, top + 0.004),
-    ]);
-    const wireGeo = new THREE.TubeGeometry(curve, 80, 0.0045, 8, false);
-    const wire = new THREE.Mesh(wireGeo, chrome);
-    wire.castShadow = true;
-    this.coverPivot.add(wire);
-    this.disposables.push(wireGeo);
-    const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.09, 0.02), chrome);
-    clasp.position.set(COVER_W - 0.004, -0.12, top + 0.002);
-    this.coverPivot.add(clasp);
-    this.disposables.push(clasp.geometry);
-    const bead = new THREE.Mesh(
-      new THREE.SphereGeometry(0.032, 32, 16),
-      new THREE.MeshPhysicalMaterial({ color: 0x2f6bff, roughness: 0.15, clearcoat: 1, metalness: 0 }),
-    );
-    bead.position.set(0.075, 0.21, top + 0.034);
-    bead.castShadow = true;
-    this.coverPivot.add(bead);
-    this.disposables.push(bead.geometry, bead.material as THREE.Material);
-    (
-      [
-        [PAPER.marigold, "01", PAPER.ink, 0.105, 0.19, -0.35],
-        [PAPER.vermilion, "A", PAPER.ink, 0.12, 0.2, -0.12],
-      ] as const
-    ).forEach(([fill, text, color, x, y, rot]) => {
-      const t = tagTexture(fill, text, color);
-      const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.8, side: THREE.DoubleSide });
-      const g = new THREE.PlaneGeometry(0.04, 0.065);
-      g.translate(0, -0.03, 0);
-      const tag = new THREE.Mesh(g, m);
-      tag.position.set(x, y, top + 0.02);
-      tag.rotation.z = rot;
-      tag.castShadow = true;
-      this.coverPivot.add(tag);
-      this.disposables.push(t, m, g);
-    });
-
-    // A black binder clip on the top edge.
-    const clipMat = new THREE.MeshStandardMaterial({ color: 0x151517, metalness: 0.4, roughness: 0.35 });
-    const clipGeo = new THREE.BoxGeometry(0.16, 0.07, 0.03);
-    const clip = new THREE.Mesh(clipGeo, clipMat);
-    clip.position.set(0.36, COVER_H / 2 - 0.005, COVER_D + 0.002);
-    clip.castShadow = true;
-    this.coverPivot.add(clip);
-    const handleGeo = new THREE.TorusGeometry(0.03, 0.0035, 8, 24, Math.PI);
-    [-0.05, 0.05].forEach((dx) => {
-      const h = new THREE.Mesh(handleGeo, chrome);
-      h.position.set(0.36 + dx, COVER_H / 2 + 0.03, COVER_D + 0.02);
-      h.castShadow = true;
-      this.coverPivot.add(h);
-    });
-    this.disposables.push(clipMat, clipGeo, handleGeo);
   }
 
-  private buildSpine() {
-    const m = this.metalMaterial();
-    const g = new THREE.BoxGeometry(COVER_HINGE_X - SPINE_X0, COVER_H, 1);
-    g.translate(0, 0, 0.5);
-    const spine = new THREE.Mesh(g, m);
-    spine.position.set((COVER_HINGE_X + SPINE_X0) / 2, 0, -COVER_T);
-    spine.castShadow = true;
-    this.scene.add(spine);
-    this.disposables.push(g);
-    return spine;
-  }
-
-  private buildRings() {
-    const chrome = this.chrome();
-    const ringGeo = new THREE.TorusGeometry(RING_R, 0.0055, 10, 48, Math.PI);
-    ringGeo.rotateX(Math.PI / 2);
-    const baseGeo = new THREE.BoxGeometry(0.05, RING_YS[RING_YS.length - 1] - RING_YS[0] + 0.12, 0.006);
-    this.disposables.push(ringGeo, baseGeo);
-    const base = new THREE.Mesh(baseGeo, chrome);
-    base.position.set(0, PAGE_H / 2 - (RING_YS[0] + RING_YS[RING_YS.length - 1]) / 2, 0.003);
-    base.receiveShadow = true;
-    this.scene.add(base);
-    for (const ry of RING_YS) {
-      const ring = new THREE.Mesh(ringGeo, chrome);
-      ring.position.set(0, PAGE_H / 2 - ry, PIVOT_Z);
-      ring.castShadow = true;
-      this.scene.add(ring);
+  private buildCoil() {
+    const wire = this.wireMaterial();
+    const n = HOLE_YS.length;
+    const a0 = -0.8 * Math.PI;
+    const a1 = (n - 1) * Math.PI * 2 + 0.8 * Math.PI;
+    const curve = new CoilCurve(a0, a1, PAGE_H / 2 - HOLE_YS[0]);
+    const geo = new THREE.TubeGeometry(curve, Math.round((a1 - a0) / (Math.PI * 2)) * 36, WIRE_R, 8, false);
+    const coil = new THREE.Mesh(geo, wire);
+    coil.castShadow = true;
+    coil.receiveShadow = true;
+    this.scene.add(coil);
+    // Rounded ends where the wire is cut.
+    const capGeo = new THREE.SphereGeometry(WIRE_R, 10, 8);
+    for (const t of [0, 1]) {
+      const cap = new THREE.Mesh(capGeo, wire);
+      cap.position.copy(curve.getPoint(t));
+      this.scene.add(cap);
     }
+    this.disposables.push(geo, capGeo);
   }
 
   private buildPages() {
@@ -695,7 +682,7 @@ export class BinderEngine {
       front.receiveShadow = back.receiveShadow = true;
       front.userData.side = frontSide;
       back.userData.side = backSide;
-      front.position.z = back.position.z = PIVOT_Z;
+      front.position.z = back.position.z = AXIS_Z;
       this.scene.add(front, back);
       this.pickables.push(front, back);
       this.disposables.push(geometry);
@@ -755,14 +742,17 @@ export class BinderEngine {
     };
     place(this.stacks.right, lying);
     place(this.stacks.left, turned);
+    this.stacks.left.position.y = -LEFT_DROP;
   }
 
   // ---------- per-frame state ----------
 
   private pageOffset(rig: PageRig) {
     const t = smooth(clamp(rig.angle / Math.PI, 0, 1));
-    const up = (PAGE_COUNT - rig.index) * DZ;
-    const down = (rig.index + 1) * DZ;
+    // Lying pages stack up from PIVOT_Z on either side; the offset is measured from the coil's axis.
+    const lift = AXIS_Z - PIVOT_Z;
+    const up = (PAGE_COUNT - rig.index) * DZ - lift;
+    const down = (rig.index + 1) * DZ - lift;
     return up * (1 - t) - down * t;
   }
 
@@ -770,7 +760,10 @@ export class BinderEngine {
     const dragBend = rig.dragging ? -0.32 * Math.sin(rig.angle) * Math.sign(rig.vel || 1) : 0;
     const swing = clamp(rig.vel * 0.07, -0.7, 0.7) * Math.sin(rig.angle);
     const bend = (rig.dragging ? dragBend : swing) + rig.fanBend * Math.sin(rig.angle);
-    bendGeometry(rig.geometry, rig.angle, bend, this.pageOffset(rig), rig.twist);
+    const offset = this.pageOffset(rig);
+    bendGeometry(rig.geometry, rig.angle, bend, offset, rig.twist);
+    // The holes run along the coil as the page turns, so the sheet slides down by half a turn's rise.
+    rig.front.position.y = rig.back.position.y = -COIL_DROP * (rig.angle + Math.atan2(offset, RING_R));
     // Only a lifted page casts a shadow; a flat one would only throw the outline of pieces on its hidden face.
     rig.front.castShadow = rig.angle > 0.04 && rig.angle < Math.PI - 0.04;
   }
@@ -800,7 +793,8 @@ export class BinderEngine {
       this.coverAngle += (this.coverTarget - this.coverAngle) * k;
     }
     this.coverPivot.rotation.y = -this.coverAngle;
-    this.spine.scale.z = Math.max(0.001, (COVER_CLOSED_Z + COVER_T / 2 + COVER_T) * (1 - smooth(this.coverOpen01)));
+    // The cover's holes run along the coil as it turns, so the cover slides down by half a turn's rise.
+    this.coverPivot.position.y = -COIL_DROP * (this.coverAngle + COVER_HOLE_A);
 
     // Pages.
     for (const rig of this.pages) {
@@ -858,7 +852,8 @@ export class BinderEngine {
     const openW = (GUT + PAGE_W + MARGIN) * 2 + 0.06;
     const w = closedW + (openW - closedW) * o;
     const h = COVER_H + 0.24;
-    const cx = COVER_HINGE_X + COVER_W / 2 + 0.03 + (0 - (COVER_HINGE_X + COVER_W / 2 + 0.03)) * o;
+    const closedX = COVER_LEFT + COVER_W / 2 + 0.03;
+    const cx = closedX * (1 - o);
     return { w, h, cx };
   }
 
@@ -1079,7 +1074,7 @@ export class BinderEngine {
       this.camGoal.pol = clamp(this.camGoal.pol - dy * 0.0045, 0.25, Math.PI - 0.25);
     } else if (d.kind === "cover") {
       const pt = this.planePoint(e.clientX, e.clientY, COVER_CLOSED_Z);
-      if (pt) this.coverTarget = Math.acos(clamp((pt.x - COVER_HINGE_X) / COVER_W, -1, 1));
+      if (pt) this.coverTarget = Math.acos(clamp(pt.x / COVER_RIGHT, -1, 1));
     } else if (d.kind === "page" && d.page) {
       const pt = this.planePoint(e.clientX, e.clientY, PIVOT_Z);
       if (pt) {
@@ -1102,7 +1097,7 @@ export class BinderEngine {
         if (pt) {
           const left = side === sides[0];
           x = left ? pt.x + GUT + PAGE_W : pt.x - GUT;
-          y = PAGE_H / 2 - pt.y;
+          y = PAGE_H / 2 - pt.y - (left ? LEFT_DROP : 0);
         }
       }
       if (x === null || y === null) return;
@@ -1396,7 +1391,7 @@ export class BinderEngine {
       const left = pt.x < 0;
       side = left ? sides[0] : sides[1];
       x = left ? pt.x + GUT + PAGE_W : pt.x - GUT;
-      y = PAGE_H / 2 - pt.y;
+      y = PAGE_H / 2 - pt.y - (left ? LEFT_DROP : 0);
     }
     this.store.checkpoint();
     const scrap: Scrap = {
