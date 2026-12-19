@@ -9,24 +9,13 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { ContinueWithGoogle } from "@/components/ContinueWithGoogle";
 import { PlanSection } from "@/components/PlanSection";
+import { Row } from "@/components/SettingsRow";
 import { useToast } from "@/hooks/use-toast";
 import { User } from "lucide-react";
 
 const GUEST_DAYS = 30;
 const dateFmt = new Intl.DateTimeFormat("en", { day: "numeric", month: "long", year: "numeric" });
 
-/** One setting: what it is (and its current value) on the left, one action on the right. Stacks on phone. */
-function Row({ label, detail, children }: { label: ReactNode; detail?: ReactNode; children?: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-      <div className="min-w-0">
-        <div className="text-sm font-medium">{label}</div>
-        {detail && <div className="mt-0.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">{detail}</div>}
-      </div>
-      {children && <div className="flex shrink-0 flex-wrap gap-2 [&>*]:w-full sm:[&>*]:w-auto">{children}</div>}
-    </div>
-  );
-}
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   const id = `settings-${title.toLowerCase().replace(/\s+/g, "-")}`;

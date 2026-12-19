@@ -230,6 +230,8 @@ export function registerBillingRoutes(app: Express) {
     }
     res.json({
       plan: user.plan,
+      // configured without a price means Paddle didn't answer just now, not that Pro is closed.
+      configured: billingConfigured(),
       available: !!offer,
       price: offer,
       checkout: offer ? { clientToken: process.env.PADDLE_CLIENT_TOKEN, environment: env() } : null,
@@ -248,6 +250,14 @@ export function registerBillingRoutes(app: Express) {
     if (user.plan === PAID_PLAN) return res.status(409).json({ error: "You already have Pro." });
     try {
       const customer = await customerFor(user);
+      // Paddle's webhook can lag the payment by a few seconds; ask Paddle itself before selling Pro twice.
+      const open = await paddle<unknown[]>(
+        "GET",
+        `/subscriptions?customer_id=${customer}&status=active,trialing,past_due,paused`,
+      );
+      if (open.length) {
+        return res.status(409).json({ error: "You already have Pro. It can take a minute to show here." });
+      }
       const tx = await paddle<{ id: string }>("POST", "/transactions", {
         items: [{ price_id: process.env.PADDLE_PRICE_ID, quantity: 1 }],
         customer_id: customer,
