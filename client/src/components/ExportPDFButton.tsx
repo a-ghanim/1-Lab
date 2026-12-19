@@ -5,12 +5,14 @@ import type { Module } from "@shared/schema";
 import { useToast } from "@/hooks/use-toast";
 import { getModuleState } from "@/components/GenerationStatus";
 import { stripLessonMarkdown } from "@/components/LessonText";
+import { describeInteractive, parseInteractives, type Section } from "@shared/interactives";
 
 interface ModuleContent {
   overview?: string;
   keyPoints?: string[];
   detailedExplanation?: string;
   examples?: { title?: string; content?: string }[];
+  interactives?: unknown;
 }
 
 interface ExportPDFButtonProps {
@@ -147,6 +149,28 @@ export function ExportPDFButton({ courseId, courseTitle, modules }: ExportPDFBut
       line-height: 1.8;
       white-space: pre-line;
     }
+
+    .diagram {
+      margin: 20px 0 28px;
+      padding: 16px 18px;
+      border: 1px solid #ccc;
+      font-size: 14px;
+      line-height: 1.6;
+      page-break-inside: avoid;
+    }
+
+    .diagram-title {
+      font-weight: 600;
+      font-size: 15px;
+      margin-bottom: 10px;
+    }
+
+
+    .diagram-source {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #666;
+    }
     
     @media print {
       body {
@@ -176,6 +200,13 @@ export function ExportPDFButton({ courseId, courseTitle, modules }: ExportPDFBut
   ${ready.map((module) => {
     const index = modules.indexOf(module);
     const content = module.content as ModuleContent | null;
+    // Interactive pieces can't be printed; the PDF says what each one shows, computed the same way.
+    const interactives = parseInteractives(content?.interactives);
+    const diagramsAfter = (section: Section) =>
+      interactives
+        .filter((d) => d.section === section)
+        .map((d) => `<div class="diagram"><p class="diagram-title">${escapeHtml(d.title)}</p>${describeInteractive(d).map((line) => `<p>${escapeHtml(line)}</p>`).join("")}<p class="diagram-source">${d.widget === "sketch" ? "Interactive illustration" : "Interactive"}: open this lesson in 1Lab to use it.</p></div>`)
+        .join("");
     return `
     <div class="module">
       <div class="module-header">
@@ -189,6 +220,7 @@ export function ExportPDFButton({ courseId, courseTitle, modules }: ExportPDFBut
         <p class="overview">${plain(content.overview)}</p>
       </div>
       ` : ''}
+      ${diagramsAfter("overview")}
       
       ${content?.keyPoints && content.keyPoints.length > 0 ? `
       <div class="section">
@@ -198,6 +230,7 @@ export function ExportPDFButton({ courseId, courseTitle, modules }: ExportPDFBut
         </ul>
       </div>
       ` : ''}
+      ${diagramsAfter("keyPoints")}
       
       ${content?.detailedExplanation ? `
       <div class="section">
@@ -205,6 +238,7 @@ export function ExportPDFButton({ courseId, courseTitle, modules }: ExportPDFBut
         <p class="detailed-explanation">${plain(content.detailedExplanation)}</p>
       </div>
       ` : ''}
+      ${diagramsAfter("detailedExplanation")}
 
       ${Array.isArray(content?.examples) && content.examples.length > 0 ? `
       <div class="section">
@@ -215,6 +249,7 @@ export function ExportPDFButton({ courseId, courseTitle, modules }: ExportPDFBut
         `).join('')}
       </div>
       ` : ''}
+      ${diagramsAfter("examples")}
     </div>
     `;
   }).join('')}
