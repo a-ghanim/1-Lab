@@ -19,7 +19,7 @@ import {
   type Scrap,
 } from "./model";
 import { PAPER } from "@/components/landing/PaperObjects";
-import { getDef } from "./scraps";
+import { getDef, rng } from "./scraps";
 import { RING_YS, SURFACE_H, SURFACE_W, Surface, hitTest, uvToSide, type Hit } from "./surface";
 
 export type Mode = "turn" | "stick" | "orbit";
@@ -55,6 +55,8 @@ const FOV = 28;
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+/** The other face of the same sheet: sides 1 and 2 are page 0, and so on. Covers have none. */
+const oppositeSide = (side: number) => (side <= 0 || side >= SIDE_COUNT - 1 ? null : side % 2 === 1 ? side + 1 : side - 1);
 
 // ---------- materials ----------
 
@@ -138,41 +140,138 @@ function tagTexture(fill: string, text: string, textColor: string) {
 
 // ---------- page geometry ----------
 
+const ROWS = 12;
+// Near the rings the paper drapes down to the stack: its angle starts at -DRAPE_A and eases to flat.
+const DRAPE_A = 0.07;
+const DRAPE_L = 0.16;
+/** How far below the ring centre the drape leaves a lying page. */
+const DRAPE_DROP = (DRAPE_A * DRAPE_L) / 3;
+// Paper cockle: a faint shared wave, so stacked pages stay parallel. Zero at the edges, where pages line up.
+const COCKLE = 0.0016;
+
 function pageGeometry() {
-  const g = new THREE.PlaneGeometry(SURFACE_W, SURFACE_H, SEG, 1);
+  const g = new THREE.PlaneGeometry(SURFACE_W, SURFACE_H, SEG, ROWS);
   g.translate(SURFACE_W / 2 + GUT, 0, 0);
   return g;
 }
 
-/** Bends a page lying along +x from the ring centre: `theta` turns it over, `bend` curls its free edge. */
-function bendGeometry(g: THREE.BufferGeometry, theta: number, bend: number, offset: number) {
+function smoothEdge(d: number, w: number) {
+  const t = clamp(d / w, 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+/** Height of the paper's wave at distance `s` from the ring centre and height `y`. */
+function cockle(s: number, y: number) {
+  const edge =
+    smoothEdge(GUT + PAGE_W - s, 0.09) * smoothEdge(PAGE_H / 2 - Math.abs(y), 0.09) * smoothEdge(s - GUT - DRAPE_L, 0.1);
+  if (edge <= 0) return 0;
+  const w = Math.sin(7.3 * s + 4.1 * y + 1.3) * 0.55 + Math.sin(11.7 * y - 5.2 * s + 0.4) * 0.3 + Math.sin(17 * s + 13 * y) * 0.15;
+  return COCKLE * edge * w;
+}
+
+/**
+ * Bends a page lying along +x from the ring centre. `theta` turns it over; `bend` curls its free edge;
+ * `twist` lets one corner lead (positive: the top corner turns ahead). Lying pages also drape from
+ * the rings and carry the cockle; both fade out as the page stands up.
+ */
+function bendGeometry(g: THREE.BufferGeometry, theta: number, bend: number, offset: number, twist: number) {
   const pos = g.attributes.position as THREE.BufferAttribute;
   const ds = SURFACE_W / SEG;
   const L = GUT + SURFACE_W;
-  let x = Math.cos(theta) * GUT;
-  let z = Math.sin(theta) * GUT;
-  let prevPhi = theta;
-  for (let i = 0; i <= SEG; i++) {
-    const s = GUT + i * ds;
-    const phi = theta - bend * Math.pow(s / L, 1.7);
-    if (i > 0) {
-      const mid = (phi + prevPhi) / 2;
-      x += Math.cos(mid) * ds;
-      z += Math.sin(mid) * ds;
-    }
-    prevPhi = phi;
-    const nx = -Math.sin(phi);
-    const nz = Math.cos(phi);
-    for (let row = 0; row < 2; row++) {
+  const halfH = SURFACE_H / 2;
+  const lie = Math.cos(theta);
+  const phiAt = (s: number, v: number) => {
+    const u = s / L;
+    const d = (s - GUT) / DRAPE_L;
+    const drape = d < 1 ? -DRAPE_A * (1 - d) * (1 - d) : 0;
+    return theta - bend * Math.pow(u, 1.7) + twist * v * Math.pow(u, 1.4) + lie * drape;
+  };
+  for (let row = 0; row <= ROWS; row++) {
+    const y = pos.getY(row * (SEG + 1));
+    const v = y / halfH;
+    let x = Math.cos(theta) * GUT;
+    let z = Math.sin(theta) * GUT;
+    let prevPhi = phiAt(GUT, v);
+    for (let i = 0; i <= SEG; i++) {
+      const s = GUT + i * ds;
+      const phi = phiAt(s, v);
+      if (i > 0) {
+        const mid = (phi + prevPhi) / 2;
+        x += Math.cos(mid) * ds;
+        z += Math.sin(mid) * ds;
+      }
+      prevPhi = phi;
+      const off = offset + lie * cockle(s, y);
       const idx = row * (SEG + 1) + i;
-      pos.setX(idx, x + nx * offset);
-      pos.setZ(idx, z + nz * offset);
+      pos.setX(idx, x - Math.sin(phi) * off);
+      pos.setZ(idx, z + Math.cos(phi) * off);
     }
   }
   pos.needsUpdate = true;
   g.computeVertexNormals();
   g.computeBoundingSphere();
   g.computeBoundingBox();
+}
+
+/** A tileable paper-tooth normal map: blurred noise with a few fibres, turned into normals. */
+function paperNormalMap(): THREE.CanvasTexture {
+  const N = 256;
+  const c = document.createElement("canvas");
+  c.width = c.height = N;
+  const ctx = c.getContext("2d")!;
+  const r = rng(91);
+  const h = new Float32Array(N * N);
+  for (let i = 0; i < h.length; i++) h[i] = r();
+  // Two box blurs (wrapping) soften the noise into tooth.
+  const blur = (src: Float32Array) => {
+    const out = new Float32Array(N * N);
+    for (let y = 0; y < N; y++)
+      for (let x = 0; x < N; x++) {
+        let sum = 0;
+        for (let k = -1; k <= 1; k++)
+          for (let j = -1; j <= 1; j++) sum += src[((y + k + N) % N) * N + ((x + j + N) % N)];
+        out[y * N + x] = sum / 9;
+      }
+    return out;
+  };
+  let f = blur(blur(h));
+  // Fibres: short, faint, mostly along one direction, as in machine-made paper.
+  for (let n = 0; n < 260; n++) {
+    let fx = r() * N;
+    let fy = r() * N;
+    const a = (r() - 0.5) * 0.9;
+    const len = 6 + r() * 22;
+    for (let t = 0; t < len; t++) {
+      fx += Math.cos(a);
+      fy += Math.sin(a);
+      const ix = ((Math.round(fx) % N) + N) % N;
+      const iy = ((Math.round(fy) % N) + N) % N;
+      f[iy * N + ix] += 0.35;
+    }
+  }
+  f = blur(f);
+  const img = ctx.createImageData(N, N);
+  const strength = 2.2;
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const dx = f[y * N + ((x + 1) % N)] - f[y * N + ((x - 1 + N) % N)];
+      const dy = f[((y + 1) % N) * N + x] - f[((y - 1 + N) % N) * N + x];
+      let nx = -dx * strength;
+      let ny = -dy * strength;
+      const len = Math.hypot(nx, ny, 1);
+      nx /= len;
+      ny /= len;
+      const i = (y * N + x) * 4;
+      img.data[i] = (nx * 0.5 + 0.5) * 255;
+      img.data[i + 1] = (ny * 0.5 + 0.5) * 255;
+      img.data[i + 2] = (1 / len) * 0.5 * 255 + 127;
+      img.data[i + 3] = 255;
+    }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(9, 12);
+  return t;
 }
 
 interface PageRig {
@@ -185,6 +284,11 @@ interface PageRig {
   vel: number;
   dragging: boolean;
   fanBend: number;
+  /** Corner lead: positive turns the top corner ahead. Eases toward its goal each frame. */
+  twist: number;
+  /** While dragged: where the page was grabbed, from -1 (bottom) to 1 (top), and the turn's direction. */
+  grabV: number;
+  dragDir: 1 | -1;
 }
 
 interface DragState {
@@ -342,7 +446,19 @@ export class BinderEngine {
 
   private surfaceMaterial(side: number, mirrored: boolean, threeSide: THREE.Side) {
     const tex = this.textures[side];
-    const m = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: threeSide, roughness: 0.88, metalness: 0 });
+    const m = new THREE.MeshPhysicalMaterial({
+      map: tex,
+      alphaTest: 0.5,
+      side: threeSide,
+      roughness: 0.86,
+      metalness: 0,
+      // Paper tooth catches the key light; a little sheen lifts it at grazing angles.
+      normalMap: this.paperNormal,
+      normalScale: new THREE.Vector2(0.22, 0.22),
+      sheen: 0.35,
+      sheenRoughness: 0.75,
+      sheenColor: new THREE.Color(0xffffff),
+    });
     if (mirrored) {
       // The same texture object can carry only one uv transform, so mirrored faces get their own copy.
       const t = tex.clone();
@@ -357,6 +473,9 @@ export class BinderEngine {
     return m;
   }
   private mirrorTex = new Map<number, THREE.Texture>();
+  private paperNormal = paperNormalMap();
+  /** The edges of each stack of lying pages, so the binder shows its paper's thickness. */
+  private stacks: { right: THREE.Mesh; left: THREE.Mesh } | null = null;
 
   private depthMaterial(map: THREE.Texture) {
     const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.5 });
@@ -580,10 +699,62 @@ export class BinderEngine {
       this.scene.add(front, back);
       this.pickables.push(front, back);
       this.disposables.push(geometry);
-      const rig: PageRig = { index: i, geometry, front, back, angle: 0, target: 0, vel: 0, dragging: false, fanBend: 0 };
+      const rig: PageRig = {
+        index: i,
+        geometry,
+        front,
+        back,
+        angle: 0,
+        target: 0,
+        vel: 0,
+        dragging: false,
+        fanBend: 0,
+        twist: 0,
+        grabV: 0,
+        dragDir: 1,
+      };
       this.pages.push(rig);
       this.applyPage(rig);
     }
+    this.disposables.push(this.paperNormal);
+    this.buildStacks();
+  }
+
+  private buildStacks() {
+    // Boxes whose outer, top and bottom faces show the page edges; the faces under and between pages are hidden.
+    const start = GUT + DRAPE_L + 0.04;
+    const width = GUT + PAGE_W - start - 0.002;
+    const geo = new THREE.BoxGeometry(width, PAGE_H - 0.004, 1);
+    const edge = new THREE.MeshStandardMaterial({ color: 0xe9e3d6, roughness: 0.95, metalness: 0 });
+    const hidden = new THREE.MeshBasicMaterial({ visible: false });
+    this.disposables.push(geo, edge, hidden);
+    // Box face order: +x, -x, +y, -y, +z, -z.
+    const right = new THREE.Mesh(geo, [edge, hidden, edge, edge, hidden, hidden]);
+    const left = new THREE.Mesh(geo, [hidden, edge, edge, edge, hidden, hidden]);
+    right.position.x = start + width / 2;
+    left.position.x = -(start + width / 2);
+    for (const m of [right, left]) {
+      m.receiveShadow = true;
+      this.scene.add(m);
+    }
+    this.stacks = { right, left };
+    this.updateStacks();
+  }
+
+  private updateStacks() {
+    if (!this.stacks) return;
+    let lying = 0;
+    for (const rig of this.pages) lying += 1 - smooth(clamp(rig.angle / Math.PI, 0, 1));
+    const turned = PAGE_COUNT - lying;
+    // Lying page n (from the bottom) sits n * DZ above the ring centre, less the drape.
+    const place = (m: THREE.Mesh, n: number) => {
+      const h = (n - 0.45) * DZ;
+      m.visible = h > DZ * 0.2;
+      m.scale.z = Math.max(h, 1e-5);
+      m.position.z = PIVOT_Z - DRAPE_DROP + 0.35 * DZ + h / 2;
+    };
+    place(this.stacks.right, lying);
+    place(this.stacks.left, turned);
   }
 
   // ---------- per-frame state ----------
@@ -599,7 +770,7 @@ export class BinderEngine {
     const dragBend = rig.dragging ? -0.32 * Math.sin(rig.angle) * Math.sign(rig.vel || 1) : 0;
     const swing = clamp(rig.vel * 0.07, -0.7, 0.7) * Math.sin(rig.angle);
     const bend = (rig.dragging ? dragBend : swing) + rig.fanBend * Math.sin(rig.angle);
-    bendGeometry(rig.geometry, rig.angle, bend, this.pageOffset(rig));
+    bendGeometry(rig.geometry, rig.angle, bend, this.pageOffset(rig), rig.twist);
     // Only a lifted page casts a shadow; a flat one would only throw the outline of pieces on its hidden face.
     rig.front.castShadow = rig.angle > 0.04 && rig.angle < Math.PI - 0.04;
   }
@@ -651,8 +822,27 @@ export class BinderEngine {
       }
       const fanGoal = this.fanned ? 0.22 : 0;
       rig.fanBend += (fanGoal - rig.fanBend) * k;
-      if (rig.angle !== before || rig.dragging || Math.abs(rig.fanBend - fanGoal) > 1e-4 || rig.vel !== 0) this.applyPage(rig);
+      // The grabbed corner leads a dragged page; a page turning on its own leads with its bottom corner.
+      const lift = Math.sin(rig.angle);
+      const twistGoal = rig.dragging
+        ? 0.5 * rig.dragDir * rig.grabV * lift
+        : this.reduce
+          ? 0
+          : clamp(rig.vel * 0.06, -0.4, 0.4) * -0.6 * lift;
+      const twistBefore = rig.twist;
+      rig.twist += (twistGoal - rig.twist) * (this.reduce ? 1 : 1 - Math.exp(-dt * 10));
+      if (Math.abs(rig.twist) < 1e-5 && twistGoal === 0) rig.twist = 0;
+      if (
+        rig.angle !== before ||
+        rig.dragging ||
+        Math.abs(rig.fanBend - fanGoal) > 1e-4 ||
+        rig.vel !== 0 ||
+        rig.twist !== twistBefore
+      )
+        this.applyPage(rig);
     }
+
+    this.updateStacks();
 
     // Camera.
     const ck = this.reduce ? 1 : 1 - Math.exp(-dt * 7);
@@ -703,8 +893,18 @@ export class BinderEngine {
 
   private flushSurfaces() {
     if (!this.dirty.size) return;
+    // A page shows faintly through to its other side, so a change on one face redraws both.
     for (const side of Array.from(this.dirty)) {
-      this.surfaces[side].draw(this.store.sides[side], this.mode === "stick" ? this.selectedId : null);
+      const other = oppositeSide(side);
+      if (other !== null) this.dirty.add(other);
+    }
+    for (const side of Array.from(this.dirty)) {
+      const other = oppositeSide(side);
+      this.surfaces[side].draw(
+        this.store.sides[side],
+        this.mode === "stick" ? this.selectedId : null,
+        other === null ? [] : this.store.sides[other],
+      );
       this.textures[side].needsUpdate = true;
       const m = this.mirrorTex.get(side);
       if (m) m.needsUpdate = true;
@@ -831,14 +1031,20 @@ export class BinderEngine {
     }
     const t = this.turnedCount;
     const right = p.side % 2 === 1;
+    // Where the page was grabbed, from -1 (bottom edge) to 1 (top edge), so that corner leads the turn.
+    const grabV = clamp(1 - (2 * p.y) / PAGE_H, -1, 1);
     if (right && t < PAGE_COUNT) {
       d.kind = "page";
       d.page = this.pages[t];
       d.pageDir = 1;
+      d.page.grabV = grabV;
+      d.page.dragDir = 1;
     } else if (!right && t > 0) {
       d.kind = "page";
       d.page = this.pages[t - 1];
       d.pageDir = -1;
+      d.page.grabV = grabV;
+      d.page.dragDir = -1;
     } else if (!right && t === 0) {
       d.kind = "cover";
       this.coverDragging = true;
