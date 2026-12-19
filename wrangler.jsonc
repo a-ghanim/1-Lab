@@ -15,6 +15,7 @@
   "ratelimits": [{ "name": "FLOOD", "namespace_id": "1101", "simple": { "limit": 300, "period": 60 } }],
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   "observability": { "enabled": true },
+  "send_metrics": false,
   // Where Google sends people back after signing in. Register <APP_ORIGIN>/api/callback with the
   // Google OAuth client; change both together when the app moves to its own domain.
   "vars": {
