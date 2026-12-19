@@ -8,16 +8,25 @@ import { getDef, rng, type Category, listDefs } from "./scraps";
 
 export const PAGE_W = 1;
 export const PAGE_H = 1.36;
-/** Gap between the ring centre and the page's inner edge. */
-export const GUT = 0.03;
-/** Ring radius: the holes sit on the ring, so a page turns around the ring's centre. */
-export const RING_R = 0.065;
+/** Gap between the coil's axis and the page's inner edge. */
+export const GUT = 0.01;
+/** Coil radius: the holes sit on the coil, so a page turns around the coil's axis. */
+export const RING_R = 0.034;
+/** Spacing of the punched holes, and how far the coil rises in one turn. */
+export const COIL_PITCH = 0.04;
+/** Thickness of one sheet, and the height of the lowest stack above the table. */
+export const DZ = 0.0026;
+export const PIVOT_Z = 0.004;
+/** Thickness of a cover board. */
+export const COVER_T = 0.005;
 /** Room around the paper for pieces that hang off it, and for the tabs. */
 export const MARGIN = 0.17;
 export const TAB_OUT = 0.13;
 export const TAB_H = 0.16;
 
 export const PAGE_COUNT = 8;
+/** The covers sit this far above and below the coil's axis when the book is closed. */
+export const COVER_D = (PIVOT_Z + (PAGE_COUNT + 1) * DZ + COVER_T) / 2;
 /** First page of each section; a section's tab is on that page. */
 export const SECTION_START = [0, 2, 4, 5, 7];
 export const SECTION_NAMES = ["Optics", "Places", "Specimens", "Correspondence", "Loose ends"];

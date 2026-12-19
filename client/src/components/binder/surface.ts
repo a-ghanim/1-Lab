@@ -1,7 +1,9 @@
-// Draws one side of a page (or a cover lining) to a canvas: paper, ring holes, tab, and every
+// Draws one side of a page (or a cover lining) to a canvas: paper, coil holes, tab, and every
 // piece laid on it. Pieces are part of the texture, so they bend with the page as it turns.
 
 import {
+  COIL_PITCH,
+  COVER_D,
   GUT,
   MARGIN,
   PAGE_H,
@@ -23,8 +25,17 @@ import {
 import { PAPER } from "@/components/landing/PaperObjects";
 import { getDef, grain, rng, sprite } from "./scraps";
 
-export const RING_YS = [0.14, 0.3, 0.46, 0.9, 1.06, 1.22];
-const HOLE_R = 0.013;
+/** Hole centres, measured down from the paper's top edge: one per turn of the coil. */
+export const HOLE_YS: number[] = (() => {
+  const n = Math.floor((PAGE_H - 0.06) / COIL_PITCH) + 1;
+  const first = (PAGE_H - (n - 1) * COIL_PITCH) / 2;
+  return Array.from({ length: n }, (_, i) => first + i * COIL_PITCH);
+})();
+const HOLE_R = 0.008;
+/** How far in from the paper's inner edge the holes are punched. The covers sit off the coil's
+ * axis, so their holes come in a little closer to where the wire crosses them. */
+export const PAGE_HOLE_IN = RING_R - GUT;
+export const COVER_HOLE_IN = Math.sqrt(RING_R * RING_R - COVER_D * COVER_D) - GUT;
 const SANS = "Inter, -apple-system, BlinkMacSystemFont, sans-serif";
 
 export const SURFACE_W = PAGE_W + MARGIN;
@@ -238,7 +249,7 @@ export class Surface {
       }
       if (through.length) this.drawThrough(through, ox, oy);
     }
-    // Gutter shade toward the rings.
+    // Gutter shade toward the coil.
     const gx = left ? px0 + pw : px0;
     const g = ctx.createLinearGradient(gx, 0, gx + (left ? -1 : 1) * 0.12 * P, 0);
     g.addColorStop(0, "rgba(0,0,0,0.16)");
@@ -280,26 +291,28 @@ export class Surface {
       ctx.restore();
     }
 
-    // Ring holes, punched after the pieces so nothing covers them.
-    if (!isCover) {
-      const hx = left ? px0 + pw - (RING_R - GUT) * P : px0 + (RING_R - GUT) * P;
-      // The ring wears a grey rim into the paper around each hole.
+    // Holes for the coil, punched after the pieces so nothing covers them.
+    {
+      const inset = (isCover ? COVER_HOLE_IN : PAGE_HOLE_IN) * P;
+      const hx = left ? px0 + pw - inset : px0 + inset;
+      const r = HOLE_R * P;
+      // The wire wears a faint grey rim into the paper around each hole.
       ctx.save();
-      for (const ry of RING_YS) {
-        const rg = ctx.createRadialGradient(hx, py0 + ry * P, HOLE_R * P, hx, py0 + ry * P, HOLE_R * P * 1.9);
-        rg.addColorStop(0, "rgba(60,52,40,0.28)");
+      for (const hy of HOLE_YS) {
+        const rg = ctx.createRadialGradient(hx, py0 + hy * P, r, hx, py0 + hy * P, r * 1.7);
+        rg.addColorStop(0, "rgba(60,52,40,0.22)");
         rg.addColorStop(1, "rgba(60,52,40,0)");
         ctx.fillStyle = rg;
         ctx.beginPath();
-        ctx.arc(hx, py0 + ry * P, HOLE_R * P * 1.9, 0, Math.PI * 2);
+        ctx.arc(hx, py0 + hy * P, r * 1.7, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
       ctx.save();
       ctx.globalCompositeOperation = "destination-out";
-      for (const ry of RING_YS) {
+      for (const hy of HOLE_YS) {
         ctx.beginPath();
-        ctx.arc(hx, py0 + ry * P, HOLE_R * P, 0, Math.PI * 2);
+        ctx.arc(hx, py0 + hy * P, r, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
