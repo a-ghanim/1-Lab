@@ -29,7 +29,24 @@ export const PAGE_COUNT = 8;
 export const COVER_D = (PIVOT_Z + (PAGE_COUNT + 1) * DZ + COVER_T) / 2;
 /** First page of each section; a section's tab is on that page. */
 export const SECTION_START = [0, 2, 4, 5, 7];
-export const SECTION_NAMES = ["Optics", "Places", "Specimens", "Correspondence", "Loose ends"];
+export const SECTION_NAMES: string[] = ["Optics", "Places", "Specimens", "Correspondence", "Loose ends"];
+
+/** Names the sections after the learner's courses; a section without a course keeps a plain name. */
+export function setSectionNames(names: string[]) {
+  for (let i = 0; i < SECTION_NAMES.length; i++) {
+    const n = names[i] ?? "Next course";
+    SECTION_NAMES[i] = n.length > 34 ? `${n.slice(0, 33).trimEnd()}…` : n;
+  }
+}
+
+/** Sides that belong to a section, in reading order. */
+export function sidesOfSection(k: number): number[] {
+  const first = SECTION_START[k];
+  const end = k + 1 < SECTION_START.length ? SECTION_START[k + 1] : PAGE_COUNT;
+  const out: number[] = [];
+  for (let p = first; p < end; p++) out.push(1 + p * 2, 2 + p * 2);
+  return out;
+}
 /** Kraft card: a paper stock, not an accent. */
 export const KRAFT = "#c4a06c";
 export const SECTION_COLORS: { fill: string; text: string }[] = [
@@ -242,23 +259,39 @@ const HISTORY_LIMIT = 60;
 
 export type Change = number[] | "all";
 
+/** Where a store keeps its arrangement and how it lays the pages out fresh. */
+export interface LayoutSource {
+  key: string;
+  build: () => Scrap[][];
+}
+
 export class BinderStore {
   sides: Scrap[][];
   private history: string[] = [];
   private listeners = new Set<(c: Change) => void>();
   private saveTimer: number | undefined;
+  private source: LayoutSource;
 
-  constructor() {
-    this.sides = this.load() ?? defaultLayout();
+  constructor(source: LayoutSource = { key: LAYOUT_KEY, build: defaultLayout }) {
+    this.source = source;
+    this.sides = this.load() ?? source.build();
   }
 
   private load(): Scrap[][] | null {
     try {
-      const raw = localStorage.getItem(LAYOUT_KEY);
+      const raw = localStorage.getItem(this.source.key);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as { sides?: Scrap[][] };
       if (!Array.isArray(parsed.sides) || parsed.sides.length !== SIDE_COUNT) return null;
-      return parsed.sides;
+      // Pieces whose source is gone (a deleted note, say) drop out; new ones join where a fresh layout puts them.
+      const sides = parsed.sides.map((side) => side.filter((s) => getDef(s.kind)));
+      const have = new Set(sides.flat().map((s) => s.kind));
+      this.source.build().forEach((fresh, side) => {
+        for (const s of fresh) {
+          if (s.kind.startsWith("a:") && !have.has(s.kind)) sides[side].push({ ...s, z: sides[side].length + 1 });
+        }
+      });
+      return sides;
     } catch {
       return null;
     }
@@ -268,7 +301,7 @@ export class BinderStore {
     window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
       try {
-        localStorage.setItem(LAYOUT_KEY, JSON.stringify({ sides: this.sides }));
+        localStorage.setItem(this.source.key, JSON.stringify({ sides: this.sides }));
       } catch {
         // Storage full or blocked: the binder keeps working for this visit.
       }
@@ -304,7 +337,7 @@ export class BinderStore {
 
   reset() {
     this.checkpoint();
-    this.sides = defaultLayout();
+    this.sides = this.source.build();
     this.emit("all");
   }
 

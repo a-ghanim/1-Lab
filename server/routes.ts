@@ -487,6 +487,55 @@ export async function registerRoutes(app: Express) {
     }
   });
 
+  // The Field Archive: the learner's latest courses with what they kept from each,
+  // laid out as a scrapbook at /binder.
+  app.get("/api/archive", isAuthenticated, async (req: Request, res: Response) => {
+    try {
+      const userId = (req.user as any).claims.sub as string;
+      const ARCHIVE_COURSES = 5;
+      const PER_COURSE = 12;
+      const courses = (await storage.getCoursesByUser(userId)).slice(0, ARCHIVE_COURSES);
+      const [notes, bookmarks, cards] = await Promise.all([
+        storage.getNotesByUser(userId),
+        storage.getBookmarksByUser(userId),
+        storage.getFlashcardsByUser(userId),
+      ]);
+      const out = await Promise.all(
+        courses.map(async (course) => {
+          const [modules, progress] = await Promise.all([
+            storage.getModulesByCourse(course.id),
+            storage.getProgress(userId, course.id),
+          ]);
+          const done = new Set(progress.filter((p) => p.completed).map((p) => p.moduleId));
+          return {
+            id: course.id,
+            title: course.title,
+            createdAt: course.createdAt,
+            modules: [...modules]
+              .sort((a, b) => a.order - b.order)
+              .map((m) => ({ id: m.id, title: m.title, completed: done.has(m.id) })),
+            notes: notes
+              .filter((n) => n.courseId === course.id)
+              .slice(0, PER_COURSE)
+              .map((n) => ({ id: n.id, moduleId: n.moduleId, content: n.content.slice(0, 600) })),
+            bookmarks: bookmarks
+              .filter((b) => b.courseId === course.id)
+              .slice(0, PER_COURSE)
+              .map((b) => ({ id: b.id, moduleId: b.moduleId })),
+            flashcards: cards
+              .filter((f) => f.courseId === course.id)
+              .slice(0, PER_COURSE)
+              .map((f) => ({ id: f.id, moduleId: f.moduleId, front: f.front.slice(0, 300), back: f.back.slice(0, 300) })),
+          };
+        }),
+      );
+      res.json({ courses: out });
+    } catch (error) {
+      console.error("Archive error:", error);
+      res.status(500).json({ error: "Failed to load the archive" });
+    }
+  });
+
   app.get("/api/courses/:id", isAuthenticated, owns("course"), async (req: Request, res: Response) => {
     try {
       const course = await storage.getCourse(req.params.id as string);

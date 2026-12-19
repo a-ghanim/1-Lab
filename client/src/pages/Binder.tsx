@@ -3,6 +3,7 @@ import { useReducedMotion } from "framer-motion";
 import {
   ArrowDownToLine,
   ArrowUpToLine,
+  ExternalLink,
   ImagePlus,
   Minus,
   Plus,
@@ -11,7 +12,9 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react";
+import { useLocation } from "wouter";
 import { Logo } from "@/components/Logo";
+import { archiveLink, fetchArchive, prepareArchive } from "@/components/binder/archive";
 import { BinderEngine, type EngineState, type Mode, type ScrapOp } from "@/components/binder/engine";
 import { fileToUpload, loadImage, loadUploads, saveUploads, type Upload } from "@/components/binder/model";
 import { CATEGORIES, listDefs, registerDef, thumbnail, uploadDef, type Category } from "@/components/binder/scraps";
@@ -134,7 +137,10 @@ function Tray({
     window.addEventListener("pointercancel", up);
   };
 
-  const tabs: { id: Tab; label: string }[] = [{ id: "all", label: "all" }, ...CATEGORIES];
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "all", label: "all" },
+    ...CATEGORIES.filter((c) => listDefs(c.id).length > 0),
+  ];
 
   return (
     <div className="pointer-events-auto w-[min(56rem,calc(100vw-2rem))] border border-border bg-background">
@@ -234,7 +240,12 @@ export default function Binder() {
     let cancelled = false;
     let made: BinderEngine | null = null;
     (async () => {
-      await fontsReady();
+      const [, archive] = await Promise.all([fontsReady(), fetchArchive()]);
+      const layout = archive && archive.courses.length ? prepareArchive(archive) : undefined;
+      if (!cancelled) {
+        if (!archive) setNotice("A sample archive. Sign in and make a course, and your own notes, bookmarks and flashcards fill these pages.");
+        else if (!archive.courses.length) setNotice("A sample archive. Make a course, and your notes, bookmarks and flashcards from it fill these pages.");
+      }
       const saved = loadUploads();
       await Promise.all(
         saved.map(async (u) => {
@@ -247,7 +258,7 @@ export default function Binder() {
       );
       if (cancelled || !hostRef.current) return;
       try {
-        made = new BinderEngine(hostRef.current, { onState: setState, reduceMotion: reduce });
+        made = new BinderEngine(hostRef.current, { onState: setState, reduceMotion: reduce, layout });
       } catch {
         setFailed(true);
         return;
@@ -365,6 +376,10 @@ export default function Binder() {
     [engine, uploads],
   );
 
+  const [, navigate] = useLocation();
+  const selectedKind = state?.selectedId ? engine?.store.find(state.selectedId)?.scrap.kind : undefined;
+  const openHref = selectedKind ? archiveLink(selectedKind) : null;
+
   const mode = state?.mode ?? "turn";
   const showTray = !!engine && mode === "stick" && !state?.closed && !state?.fanned;
   const setMode = (m: Mode) => engine?.setMode(m);
@@ -415,6 +430,12 @@ export default function Binder() {
                   <span className="hidden md:inline">{o.label}</span>
                 </BarButton>
               ))}
+              {openHref && (
+                <BarButton onClick={() => navigate(openHref)} label="Open this in 1Lab">
+                  <ExternalLink {...ICON} />
+                  <span className="hidden md:inline">open</span>
+                </BarButton>
+              )}
             </Bar>
           </div>
         )}

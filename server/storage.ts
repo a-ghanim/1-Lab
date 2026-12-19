@@ -171,6 +171,7 @@ export interface IStorage {
   
   // Flashcards (spaced repetition)
   getFlashcardsByModule(userId: string, moduleId: string): Promise<Flashcard[]>;
+  getFlashcardsByUser(userId: string): Promise<Flashcard[]>;
   getFlashcardsDueForReview(userId: string): Promise<Flashcard[]>;
   createFlashcard(flashcard: InsertFlashcard): Promise<Flashcard>;
   updateFlashcardAfterReview(id: string, quality: number): Promise<Flashcard>;
@@ -849,6 +850,10 @@ export class DatabaseStorage implements IStorage {
       .from(flashcards)
       .where(and(eq(flashcards.userId, userId), eq(flashcards.moduleId, moduleId)))
       .orderBy(flashcards.createdAt);
+  }
+
+  async getFlashcardsByUser(userId: string): Promise<Flashcard[]> {
+    return db.select().from(flashcards).where(eq(flashcards.userId, userId)).orderBy(flashcards.createdAt);
   }
 
   async getFlashcardsDueForReview(userId: string): Promise<Flashcard[]> {
