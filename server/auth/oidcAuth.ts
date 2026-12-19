@@ -74,7 +74,7 @@ const OPEN_DEMO_PAGE = `<!doctype html>
 <meta name="robots" content="noindex"><title>Opening 1Lab…</title>
 <style>body{font:16px/1.5 Inter,system-ui,sans-serif;background:#f4f2ec;color:#1c1b19;display:grid;place-items:center;min-height:100vh;margin:0}
 button{font:inherit;padding:.6rem 1rem;border:1px solid #1c1b19;background:#1c1b19;color:#f4f2ec;cursor:pointer}</style></head>
-<body><form method="post" action="/api/login"><p>Opening the demo…</p><noscript><button type="submit">Open the demo</button></noscript></form>
+<body><form method="post" action="/api/login"><p>Opening 1Lab…</p><noscript><button type="submit">Continue as a guest</button></noscript></form>
 <script>document.forms[0].submit()</script></body></html>`;
 
 export async function setupAuth(app: Express) {
