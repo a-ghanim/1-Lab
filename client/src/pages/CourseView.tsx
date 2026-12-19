@@ -23,7 +23,7 @@ import { Certificate } from "@/components/Certificate";
 import { CustomQuizForm } from "@/components/CustomQuizForm";
 import { CustomQuizList } from "@/components/CustomQuizList";
 import { LessonText, LessonInline, stripLessonMarkdown } from "@/components/LessonText";
-import { LessonDiagrams } from "@/components/LessonDiagram";
+import { LessonInteractives } from "@/components/interactives";
 import { NotesPanel } from "@/components/NotesPanel";
 import { BookmarkButton } from "@/components/BookmarkButton";
 import { Button } from "@/components/ui/button";
@@ -931,7 +931,7 @@ export default function CourseView() {
                               {moduleContent?.overview && (
                                 <LessonText text={moduleContent.overview} className="text-foreground/90" />
                               )}
-                              <LessonDiagrams diagrams={moduleContent?.diagrams} section="overview" />
+                              <LessonInteractives items={moduleContent?.interactives} section="overview" />
 
                               {moduleContent?.keyPoints?.length > 0 && (
                                 <section className="my-10 p-5 md:p-6 bg-muted/40 border border-border" aria-labelledby="key-points">
@@ -948,12 +948,12 @@ export default function CourseView() {
                                   </ul>
                                 </section>
                               )}
-                              <LessonDiagrams diagrams={moduleContent?.diagrams} section="keyPoints" />
+                              <LessonInteractives items={moduleContent?.interactives} section="keyPoints" />
 
                               {moduleContent?.detailedExplanation && (
                                 <LessonText text={moduleContent.detailedExplanation} className="text-foreground/85" />
                               )}
-                              <LessonDiagrams diagrams={moduleContent?.diagrams} section="detailedExplanation" />
+                              <LessonInteractives items={moduleContent?.interactives} section="detailedExplanation" />
 
                               {Array.isArray(moduleContent?.examples) && moduleContent.examples.length > 0 && (
                                 <section className="mt-14" aria-labelledby="worked-examples">
@@ -974,7 +974,7 @@ export default function CourseView() {
                                   </div>
                                 </section>
                               )}
-                              <LessonDiagrams diagrams={moduleContent?.diagrams} section="examples" />
+                              <LessonInteractives items={moduleContent?.interactives} section="examples" />
                             </div>
 
                             {/* Quiz */}

@@ -16,7 +16,7 @@ import {
   GraduationCap,
 } from "lucide-react";
 import type { Course, Module, SharedCourse as SharedCourseType } from "@shared/schema";
-import { LessonDiagrams } from "@/components/LessonDiagram";
+import { LessonInteractives } from "@/components/interactives";
 
 interface SharedCourseData {
   sharedCourse: SharedCourseType;
@@ -208,7 +208,7 @@ export default function SharedCourse() {
                       </p>
                     )}
                     <div className="not-prose">
-                      <LessonDiagrams diagrams={moduleContent?.diagrams} section="overview" />
+                      <LessonInteractives items={moduleContent?.interactives} section="overview" />
                     </div>
 
                     {moduleContent?.keyPoints?.length > 0 && (
@@ -227,7 +227,7 @@ export default function SharedCourse() {
                       </div>
                     )}
                     <div className="not-prose">
-                      <LessonDiagrams diagrams={moduleContent?.diagrams} section="keyPoints" />
+                      <LessonInteractives items={moduleContent?.interactives} section="keyPoints" />
                     </div>
 
                     {moduleContent?.detailedExplanation && (
@@ -235,10 +235,10 @@ export default function SharedCourse() {
                         {moduleContent.detailedExplanation}
                       </p>
                     )}
-                    {/* This page doesn't show worked examples, so their diagrams follow the lesson. */}
+                    {/* This page doesn't show worked examples, so their interactives follow the lesson. */}
                     <div className="not-prose">
-                      <LessonDiagrams diagrams={moduleContent?.diagrams} section="detailedExplanation" />
-                      <LessonDiagrams diagrams={moduleContent?.diagrams} section="examples" />
+                      <LessonInteractives items={moduleContent?.interactives} section="detailedExplanation" />
+                      <LessonInteractives items={moduleContent?.interactives} section="examples" />
                     </div>
                   </div>
 

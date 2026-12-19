@@ -5,15 +5,14 @@ import type { Module } from "@shared/schema";
 import { useToast } from "@/hooks/use-toast";
 import { getModuleState } from "@/components/GenerationStatus";
 import { stripLessonMarkdown } from "@/components/LessonText";
-import { diagramToHtml } from "@/components/LessonDiagram";
-import { parseDiagrams, type DiagramSection } from "@shared/diagrams";
+import { describeInteractive, parseInteractives, type Section } from "@shared/interactives";
 
 interface ModuleContent {
   overview?: string;
   keyPoints?: string[];
   detailedExplanation?: string;
   examples?: { title?: string; content?: string }[];
-  diagrams?: unknown;
+  interactives?: unknown;
 }
 
 interface ExportPDFButtonProps {
@@ -166,21 +165,6 @@ export function ExportPDFButton({ courseId, courseTitle, modules }: ExportPDFBut
       margin-bottom: 10px;
     }
 
-    .diagram ol, .diagram ul {
-      padding-left: 22px;
-    }
-
-    .diagram-table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-
-    .diagram-table th, .diagram-table td {
-      text-align: left;
-      vertical-align: top;
-      padding: 6px 10px 6px 0;
-      border-bottom: 1px solid #ddd;
-    }
 
     .diagram-source {
       margin-top: 10px;
@@ -216,9 +200,13 @@ export function ExportPDFButton({ courseId, courseTitle, modules }: ExportPDFBut
   ${ready.map((module) => {
     const index = modules.indexOf(module);
     const content = module.content as ModuleContent | null;
-    const diagrams = parseDiagrams(content?.diagrams);
-    const diagramsAfter = (section: DiagramSection) =>
-      diagrams.filter((d) => d.section === section).map((d) => diagramToHtml(d, escapeHtml)).join("");
+    // Interactive pieces can't be printed; the PDF says what each one shows, computed the same way.
+    const interactives = parseInteractives(content?.interactives);
+    const diagramsAfter = (section: Section) =>
+      interactives
+        .filter((d) => d.section === section)
+        .map((d) => `<div class="diagram"><p class="diagram-title">${escapeHtml(d.title)}</p>${describeInteractive(d).map((line) => `<p>${escapeHtml(line)}</p>`).join("")}<p class="diagram-source">${d.widget === "sketch" ? "Interactive illustration" : "Interactive"}: open this lesson in 1Lab to use it.</p></div>`)
+        .join("");
     return `
     <div class="module">
       <div class="module-header">

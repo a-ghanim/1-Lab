@@ -7,7 +7,8 @@ import { db } from "./db";
 import { findResources } from "./furtherReading";
 import { LimitReached, spend } from "./limits";
 import { owns, ownsBodyRecords } from "./ownership";
-import { MAX_DIAGRAMS, parseDiagrams } from "@shared/diagrams";
+import { parseInteractives } from "@shared/interactives";
+import { CHECK_RULE, finishSketch, startSketch, WRITER_RULE } from "./interactives";
 import { storage } from "./storage";
 
 const COURSE_OUTLINE_PROMPT = `You are an expert curriculum designer. Generate a course OUTLINE only (no content yet).
@@ -41,7 +42,7 @@ Output Format: Valid JSON only, no markdown code blocks.
       { "title": "Example 2 title", "content": "Another practical example showing application" },
       { "title": "Example 3 title", "content": "Real-world case study or application" }
     ],
-    "diagrams": []
+    "interactives": []
   },
   "estimatedMinutes": 45,
   "quizzes": [
@@ -57,24 +58,18 @@ Rules:
 2. Leave "resources" as an empty array
 3. Content should be comprehensive like a university textbook
 4. Include practical examples and real-world applications
-5. "diagrams" holds 0 to ${MAX_DIAGRAMS} diagrams, drawn by the app from your data. Add one only where a picture explains the lesson better than text, and leave the array empty otherwise. Every label, date, number and order in a diagram must be well established, and must agree with the lesson text. A missing diagram is fine; a wrong one is not. "section" is where it sits: after "overview", "keyPoints", "detailedExplanation" or "examples". Labels are at most 60 characters, details at most 240. The types:
-   { "type": "flow", "title": "...", "section": "...", "steps": [{ "label": "...", "detail": "optional" }] }  (2-8 steps in order: a process, method or chain of causes)
-   { "type": "cycle", "title": "...", "section": "...", "steps": [{ "label": "...", "detail": "optional" }] }  (3-8 steps where the last leads back to the first)
-   { "type": "timeline", "title": "...", "section": "...", "events": [{ "date": "1789", "label": "...", "detail": "optional" }] }  (2-10 dated events, oldest first; dates as precise as is certain)
-   { "type": "compare", "title": "...", "section": "...", "columns": ["Option A", "Option B"], "rows": [{ "label": "Speed", "values": ["...", "..."] }] }  (2-4 columns, 2-8 rows, one value per column)
-   { "type": "chart", "kind": "bar" or "line", "title": "...", "section": "...", "unit": "optional, e.g. % or million", "points": [{ "label": "2000", "value": 6.1 }], "source": "the publication or body the figures come from" }  (2-12 points; only published figures you are sure of, with their source; line only for a series over time)
-   { "type": "parts", "title": "...", "section": "...", "whole": "What the parts make up", "parts": [{ "label": "...", "detail": "what it does" }] }  (2-10 labelled parts)`;
+${WRITER_RULE}`;
 
 const FACT_CHECK_PROMPT = `You are a meticulous fact-checker for course material. You receive one module of a course as JSON. Check every factual claim: names, dates, places, numbers, attributions, quotations, definitions, formulas and causal claims. In each quiz, check that the correct answer really is correct, that every other option really is wrong, and that the explanation is accurate.
 
-The module may hold "diagrams". Check each one as strictly as the text: every label, date, number, unit, source and the order of steps or events. A chart's numbers must match its named source. Put in "dropDiagrams" the 0-based index of any diagram with an error, or with a claim you cannot confirm. Numbers cannot be fixed, only dropped.
+${CHECK_RULE}
 
 Only report errors you are confident about. Do not report style, emphasis, omissions or matters of interpretation.
 
 Return ONLY this JSON, no markdown:
-{ "fixes": [{ "find": "exact wrong text, copied character for character from the module", "replace": "corrected text" }], "dropQuizzes": [], "dropDiagrams": [] }
+{ "fixes": [{ "find": "exact wrong text, copied character for character from the module", "replace": "corrected text" }], "dropQuizzes": [], "dropInteractives": [] }
 
-Each "find" must be a phrase of several words that appears only once in the module (a quiz option and its correctAnswer count as one place), never a bare name or date. A fix is skipped if its text appears anywhere else. Put in "dropQuizzes" the 0-based index of any quiz that cannot be fixed with a small edit. If everything is correct, return { "fixes": [], "dropQuizzes": [], "dropDiagrams": [] }.`;
+Each "find" must be a phrase of several words that appears only once in the module (a quiz option and its correctAnswer count as one place), never a bare name or date. A fix is skipped if its text appears anywhere else. Put in "dropQuizzes" the 0-based index of any quiz that cannot be fixed with a small edit. If everything is correct, return { "fixes": [], "dropQuizzes": [], "dropInteractives": [] }.`;
 
 /** Every string inside a JSON value. */
 function stringsIn(value: any): string[] {
@@ -107,17 +102,17 @@ async function factCheck(courseTitle: string, moduleTitle: string, written: any)
   let checked: any = module;
   const fixes = Array.isArray(report?.fixes) ? report.fixes : [];
   let applied = 0;
-  // Corrections that could not be applied. A diagram one of them may be about is not kept.
+  // Corrections that could not be applied. An interactive one of them may be about is not kept.
   const unplaced: string[] = [];
   for (const fix of fixes) {
     if (typeof fix?.find !== "string" || typeof fix?.replace !== "string" || !fix.find.trim()) continue;
     // A quiz's correctAnswer repeats one of its options, so it is not counted as a second place.
-    // Diagrams repeat the lesson's words, so they are counted apart: a phrase found once in the
-    // text is corrected there and in any diagram that repeats it.
-    const { diagrams, ...text } = checked.content ?? {};
+    // Interactives repeat the lesson's words, so they are counted apart: a phrase found once in the
+    // text is corrected there and in any interactive that repeats it.
+    const { interactives, ...text } = checked.content ?? {};
     const count = (value: any) => stringsIn(value).reduce((n, s) => n + s.split(fix.find).length - 1, 0);
     const inText = count({ content: text, quizzes: (checked.quizzes ?? []).map(({ correctAnswer, ...quiz }: any) => quiz) });
-    const places = inText || count(diagrams);
+    const places = inText || count(interactives);
     if (places !== 1) {
       console.warn(`fact-check skipped a fix found in ${places} places:`, JSON.stringify(fix));
       unplaced.push(fix.find);
@@ -128,20 +123,21 @@ async function factCheck(courseTitle: string, moduleTitle: string, written: any)
   }
   const drop = new Set(Array.isArray(report?.dropQuizzes) ? report.dropQuizzes : []);
   if (Array.isArray(checked.quizzes)) checked.quizzes = checked.quizzes.filter((_: any, i: number) => !drop.has(i));
-  const dropDiagrams = new Set(Array.isArray(report?.dropDiagrams) ? report.dropDiagrams : []);
-  // A correction found nowhere in the text (a chart's number, say) could be about any diagram, so
-  // then none is kept; one found in a diagram's data takes that diagram with it.
+  const dropInteractives = new Set(Array.isArray(report?.dropInteractives) ? report.dropInteractives : []);
+  // A correction found nowhere in the text (a widget's number, say) could be about any interactive,
+  // so then none is kept; one found in an interactive's settings takes that one with it.
   const whole = JSON.stringify(checked);
   const doubtful = (d: any) =>
     unplaced.some((find) => !whole.includes(find) || JSON.stringify(d).includes(find) || stringsIn(d).some((s) => s.includes(find)));
-  const diagrams = parseDiagrams(
-    (checked.content?.diagrams ?? []).filter((d: any, i: number) => !dropDiagrams.has(i) && !doubtful(d)),
+  const kept = parseInteractives(
+    (checked.content?.interactives ?? []).filter((d: any, i: number) => !dropInteractives.has(i) && !doubtful(d)),
+    { withCode: false },
   );
   console.log(
-    `fact-check "${moduleTitle}": ${applied} of ${fixes.length} fixes applied, ${drop.size} quizzes and ${dropDiagrams.size} diagrams dropped`,
+    `fact-check "${moduleTitle}": ${applied} of ${fixes.length} fixes applied, ${drop.size} quizzes and ${dropInteractives.size} interactives dropped`,
     JSON.stringify(fixes),
   );
-  return { ...written, content: { ...checked.content, diagrams }, quizzes: checked.quizzes };
+  return { ...written, content: { ...checked.content, interactives: kept }, quizzes: checked.quizzes };
 }
 
 type GenerationEvent = (type: string, data: Record<string, unknown>) => void;
@@ -227,14 +223,17 @@ Return ONLY valid JSON.`,
     await progress.close();
   }
   // Anything malformed is dropped before the check sees it.
-  if (content?.content) content.content.diagrams = parseDiagrams(content.content.diagrams);
+  if (content?.content) content.content.interactives = parseInteractives(content.content.interactives, { withCode: false });
+  // A sketch is written alongside the check, and kept only if the check keeps its brief.
+  const sketch = startSketch(courseTitle, module.title, content?.content);
   // The check improves a lesson; it is never a reason to lose one. If it fails, keep what was written,
-  // except the diagrams: one that wasn't checked is not shown.
+  // except the interactives: one that wasn't checked is not shown.
   try {
     content = await factCheck(courseTitle, module.title, content);
+    if (content?.content) content.content.interactives = await finishSketch(content.content.interactives, sketch);
   } catch (error) {
     console.error("Fact-check skipped:", error);
-    if (content?.content) content.content.diagrams = [];
+    if (content?.content) content.content.interactives = [];
   }
 
   const [existingQuizzes, existingResources] = await Promise.all([
