@@ -30,3 +30,7 @@ server/public/
 attached_assets/
 archive/
 
+
+# Cloudflare
+.wrangler/
+worker/worker-configuration.d.ts
