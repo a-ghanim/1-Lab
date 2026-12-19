@@ -32,3 +32,6 @@ attached_assets/
 archive/
 
 
+# Local tool folders
+.claude/
+.impeccable/
