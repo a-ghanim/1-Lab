@@ -21,11 +21,11 @@
     "APP_ORIGIN": "https://1-lab.pages.dev",
     // Paddle. These are public: the price id and the client token are meant for the browser.
     // PADDLE_API_KEY is the one secret (wrangler secret put).
-    // Switch all three to the live account's values to take real payments.
-    "PADDLE_ENV": "sandbox",
-    "PADDLE_PRICE_ID": "pri_01ma4de66pwsc51axmd849yecz",
-    "PADDLE_CLIENT_TOKEN": "test_fce07eb4aea35980b0ef9b02c0d",
+    // Live Paddle account (production).
+    "PADDLE_ENV": "production",
+    "PADDLE_PRICE_ID": "pri_01ma6s08std27f8z1j8fxm53cs",
+    "PADDLE_CLIENT_TOKEN": "live_8a1638fab0849a36e71c0ae6655",
     // The webhook destination; the server reads its signing secret from Paddle with the API key.
-    "PADDLE_NOTIFICATION_SETTING_ID": "ntfset_01ma4dg5yefq5bsjjdasyr3k9k"
+    "PADDLE_NOTIFICATION_SETTING_ID": "ntfset_01ma6s73qcezwje2gddmzhvh9a"
   }
 }
