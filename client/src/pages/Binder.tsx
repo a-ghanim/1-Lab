@@ -22,10 +22,11 @@ const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:rin
 
 function hintFor(s: EngineState | null): string {
   if (!s) return "opening the archive";
-  if (s.fanned) return "drag to orbit — press fan to return";
-  if (s.mode === "orbit") return "drag to rotate in 3D";
+  if (s.fanned) return "drag or use the arrow keys to orbit — press fan to return";
+  if (s.mode === "orbit") return "drag, pinch or use the arrow keys to rotate in 3D";
   if (s.closed) return "drag the cover to open — or press a tab";
-  if (s.mode === "stick") return "drag a scrap onto the page — drag empty space to move the view — n selects, arrows nudge";
+  if (s.mode === "stick" && s.selectedId) return "drag to move it — arrow keys nudge, n picks the next, delete removes";
+  if (s.mode === "stick") return "drag a scrap onto the page — drag empty space or shift + arrows to move the view";
   return "drag a page to turn it — tabs (or keys 1–5) jump to a section";
 }
 
@@ -58,7 +59,7 @@ function BarButton({
       aria-label={label}
       title={label}
       disabled={disabled}
-      className={`inline-flex shrink-0 whitespace-nowrap items-center justify-center gap-1.5 h-8 px-2.5 sm:px-3 text-xs font-medium tracking-[0.025em] transition-colors disabled:opacity-40 disabled:pointer-events-none ${FOCUS} ${
+      className={`inline-flex shrink-0 whitespace-nowrap items-center justify-center gap-1.5 h-8 px-2 sm:px-3 text-xs font-medium tracking-[0.025em] transition-colors disabled:opacity-40 disabled:pointer-events-none ${FOCUS} ${
         pressed ? "bg-foreground text-background" : "text-foreground hover:bg-muted"
       }`}
     >
@@ -307,6 +308,24 @@ export default function Binder() {
         else if (e.key === "Escape") engine.deselect();
         else if (e.key === "[") engine.scrapOp("rotL");
         else if (e.key === "]") engine.scrapOp("rotR");
+        else return;
+        e.preventDefault();
+        return;
+      }
+      const VIEW_STEP = 40;
+      if (e.shiftKey && e.key.startsWith("Arrow")) {
+        const dx = e.key === "ArrowLeft" ? VIEW_STEP : e.key === "ArrowRight" ? -VIEW_STEP : 0;
+        const dy = e.key === "ArrowUp" ? VIEW_STEP : e.key === "ArrowDown" ? -VIEW_STEP : 0;
+        engine.panBy(dx, dy);
+        e.preventDefault();
+        return;
+      }
+      if (state?.mode === "orbit" || state?.fanned) {
+        const a = 0.12;
+        if (e.key === "ArrowLeft") engine.orbitBy(a, 0);
+        else if (e.key === "ArrowRight") engine.orbitBy(-a, 0);
+        else if (e.key === "ArrowUp") engine.orbitBy(0, a);
+        else if (e.key === "ArrowDown") engine.orbitBy(0, -a);
         else return;
         e.preventDefault();
         return;

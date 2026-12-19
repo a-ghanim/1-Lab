@@ -227,6 +227,9 @@ export class BinderEngine {
   private fanReturn = 0;
   private selectedId: string | null = null;
   private drag: DragState | null = null;
+  /** Pointers currently down, for two-finger pinch and pan. */
+  private touches = new Map<number, { x: number; y: number }>();
+  private pinch: { dist: number; zoom: number; midX: number; midY: number } | null = null;
   private raf = 0;
   private last = performance.now();
   private reduce: boolean;
@@ -773,6 +776,15 @@ export class BinderEngine {
   private onDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
     this.renderer.domElement.setPointerCapture(e.pointerId);
+    this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.touches.size >= 2) {
+      // A second finger turns whatever the first was doing into a pinch.
+      this.abandonDrag();
+      const [a, b] = Array.from(this.touches.values());
+      this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: this.camGoal.zoom, midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2 };
+      return;
+    }
+    if (this.pinch) return;
     const d: DragState = { kind: "none", startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
     this.drag = d;
 
@@ -834,6 +846,19 @@ export class BinderEngine {
   };
 
   private onMove = (e: PointerEvent) => {
+    if (this.touches.has(e.pointerId)) this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.pinch) {
+      if (this.touches.size < 2) return;
+      const [a, b] = Array.from(this.touches.values());
+      const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      this.camGoal.zoom = clamp((this.pinch.zoom * dist) / this.pinch.dist, 0.5, 4);
+      this.panBy(midX - this.pinch.midX, midY - this.pinch.midY, true);
+      this.pinch.midX = midX;
+      this.pinch.midY = midY;
+      return;
+    }
     const d = this.drag;
     if (!d) return;
     const dx = e.clientX - d.lastX;
@@ -881,16 +906,53 @@ export class BinderEngine {
       }
       this.store.update(d.scrapId, { x: clamp(x + d.grab.dx, -MARGIN, PAGE_W + MARGIN), y: clamp(y + d.grab.dy, -MARGIN, PAGE_H + MARGIN) });
     } else if (d.kind === "pan") {
-      const H = this.host.clientHeight || 1;
-      const unitsPerPx = (2 * this.camera.position.distanceTo(new THREE.Vector3(this.cam.panX, this.cam.panY, 0)) * Math.tan(THREE.MathUtils.degToRad(FOV / 2))) / H;
-      this.camGoal.panX = clamp(this.camGoal.panX - dx * unitsPerPx, -1.6, 1.6);
-      this.camGoal.panY = clamp(this.camGoal.panY + dy * unitsPerPx, -1.2, 1.2);
-      this.cam.panX = this.camGoal.panX;
-      this.cam.panY = this.camGoal.panY;
+      this.panBy(dx, dy, true);
     }
   };
 
+  /** Moves the view with the pointer: content follows a drag of (dx, dy) screen pixels. */
+  panBy(dx: number, dy: number, immediate = false) {
+    const H = this.host.clientHeight || 1;
+    const target = new THREE.Vector3(this.contentBox().cx + this.cam.panX, this.cam.panY, 0.04);
+    const unitsPerPx = (2 * this.camera.position.distanceTo(target) * Math.tan(THREE.MathUtils.degToRad(FOV / 2))) / H;
+    this.camGoal.panX = clamp(this.camGoal.panX - dx * unitsPerPx, -1.6, 1.6);
+    this.camGoal.panY = clamp(this.camGoal.panY + dy * unitsPerPx, -1.2, 1.2);
+    if (immediate) {
+      this.cam.panX = this.camGoal.panX;
+      this.cam.panY = this.camGoal.panY;
+    }
+  }
+
+  /** Turns the view around the binder (keyboard). */
+  orbitBy(daz: number, dpol: number) {
+    this.camGoal.az = clamp(this.camGoal.az + daz, -Math.PI * 0.95, Math.PI * 0.95);
+    this.camGoal.pol = clamp(this.camGoal.pol + dpol, 0.25, Math.PI - 0.25);
+  }
+
+  /** Lets go of a one-finger drag mid-way, leaving cover and page where they will settle. */
+  private abandonDrag() {
+    const d = this.drag;
+    this.drag = null;
+    if (!d) return;
+    if (d.kind === "cover") {
+      this.coverDragging = false;
+      this.coverTarget = this.coverTarget > Math.PI / 2 ? Math.PI : 0;
+    }
+    if (d.kind === "page" && d.page) {
+      d.page.dragging = false;
+      d.page.target = d.page.target > Math.PI / 2 ? Math.PI : 0;
+    }
+    this.emit();
+  }
+
   private onUp = (e: PointerEvent) => {
+    this.touches.delete(e.pointerId);
+    if (this.pinch) {
+      // Stay out of one-finger gestures until every finger has lifted.
+      if (this.touches.size === 0) this.pinch = null;
+      this.drag = null;
+      return;
+    }
     const d = this.drag;
     this.drag = null;
     if (!d) return;
