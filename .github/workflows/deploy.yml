@@ -1,7 +1,8 @@
 name: CI / Deploy
 
 # Pull requests: type-check and build.
-# Push to main (every merge): the same checks, then apply the database schema and deploy to Cloudflare.
+# Push to main (every merge): the same checks, then `npm run deploy`, which ships the
+# API Worker (1-lab-api) and the Pages site (1-lab) to Cloudflare.
 
 on:
   pull_request:
@@ -16,9 +17,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  WRANGLER_VERSION: 4.176.0
-
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -29,12 +27,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Type-check the app
+      - name: Type-check client and server
         run: npm run check
-      - name: Type-check the Worker
-        run: |
-          npx --yes wrangler@${WRANGLER_VERSION} types worker/worker-configuration.d.ts
-          npx tsc -p worker/tsconfig.json
       - name: Build
         run: npm run build
 
@@ -43,47 +37,23 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 30
+    timeout-minutes: 15
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
-      OIDC_ISSUER_URL: ${{ secrets.OIDC_ISSUER_URL }}
-      OIDC_CLIENT_ID: ${{ secrets.OIDC_CLIENT_ID }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+      # The account in wrangler.jsonc; pages/wrangler.jsonc names none, so say it for both.
+      CLOUDFLARE_ACCOUNT_ID: 4dc5a165a1b4a545c3c4dc78b682adbb
     steps:
+      - name: Check the deploy token
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Add a CLOUDFLARE_API_TOKEN secret (Workers Scripts: Edit and Cloudflare Pages: Edit) to the repo or its production environment."
+            exit 1
+          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
-      - name: Check required secrets
-        run: |
-          missing=()
-          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID DATABASE_URL SESSION_SECRET OIDC_ISSUER_URL OIDC_CLIENT_ID; do
-            [ -n "${!name}" ] || missing+=("$name")
-          done
-          if [ ${#missing[@]} -gt 0 ]; then
-            echo "::error::Add these as secrets of the repo's production environment: ${missing[*]}"
-            exit 1
-          fi
-
       - run: npm ci
-
-      # Additive schema changes apply here. A change that would drop or rename data
-      # needs a prompt, which fails in CI and stops the deploy before new code ships.
-      - name: Apply database schema
-        timeout-minutes: 5
-        run: npx drizzle-kit push
-
-      - name: Deploy to Cloudflare
-        run: |
-          secrets_file="$RUNNER_TEMP/secrets.json"
-          jq -n 'env | with_entries(select(.key as $k
-              | ["DATABASE_URL","SESSION_SECRET","OIDC_ISSUER_URL","OIDC_CLIENT_ID","ANTHROPIC_API_KEY","APP_ORIGIN"]
-              | index($k)) | select(.value != ""))' > "$secrets_file"
-          npx --yes wrangler@${WRANGLER_VERSION} deploy --secrets-file "$secrets_file"
-          rm -f "$secrets_file"
+      - name: Deploy the API Worker and the Pages site
+        run: npm run deploy

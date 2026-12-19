@@ -184,7 +184,10 @@ export function CourseBuildStatus({
   ] as const;
 
   return (
-    <div className="border border-border bg-card" role="status" aria-live="polite">
+    <div className="border border-border bg-card">
+      <p className="sr-only" role="status">
+        {modules.length === 0 ? "Planning the course…" : `${modules.filter((m) => getModuleState(m) === "ready").length} of ${modules.length} modules written`}
+      </p>
       <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-border">
         <div className="min-w-0">
           <p className="font-medium line-clamp-2">
@@ -243,7 +246,7 @@ export function ModuleWritingState({
 
   return (
     <div className="space-y-8">
-      <div className="border-y border-border py-4" role="status" aria-live="polite">
+      <div className="border-y border-border py-4">
         <GenerationProgress modules={modules} startedAt={startedAt} />
         <p className="mt-2 text-xs text-muted-foreground tabular-nums">
           {retrying ? "Rewriting this module" : "This module"} · {modulePercent}% written

@@ -17,7 +17,8 @@ pnpm-debug.log*
 # Environment variables
 .env
 .env.*
-!.env.example
+!.dev.vars.example
+.dev.vars
 
 # OS / Editor
 .DS_Store
@@ -25,12 +26,9 @@ pnpm-debug.log*
 .idea/
 
 # Local app artifacts
-server/public/
+.wrangler/
 *.tar.gz
 attached_assets/
 archive/
 
 
-# Cloudflare
-.wrangler/
-worker/worker-configuration.d.ts

@@ -67,18 +67,20 @@ export function BookmarkButton({ moduleId, courseId, moduleTitle, courseTitle }:
   return (
     <Button
       variant="ghost"
-      size="icon"
+      size="sm"
       onClick={handleToggle}
       disabled={isPending}
-      className="h-8 w-8"
+      className="h-8 gap-1.5 px-2 text-muted-foreground hover:text-foreground"
       data-testid="button-bookmark"
-      title={isBookmarked ? "Remove bookmark" : "Add bookmark"}
+      aria-pressed={!!isBookmarked}
+      aria-label="Save this module"
     >
       {isBookmarked ? (
-        <BookmarkCheck className="w-4 h-4 text-primary" strokeWidth={1.5} />
+        <BookmarkCheck className="w-4 h-4 text-foreground" strokeWidth={1.5} />
       ) : (
         <Bookmark className="w-4 h-4" strokeWidth={1.5} />
       )}
+      {isBookmarked ? "Saved" : "Save"}
     </Button>
   );
 }

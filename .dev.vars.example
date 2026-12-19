@@ -1,0 +1,22 @@
+# Copy to .dev.vars. Only the first line is required.
+
+# Signs session cookies. `openssl rand -hex 32` makes a good one.
+SESSION_SECRET=replace-with-a-long-random-string
+
+# A Claude API key, from https://platform.claude.com. Without it, everything but the AI works.
+AI_API_KEY=
+
+# Sign-in: every visitor can open a private guest workspace. To offer Google sign-in as well,
+# create an OAuth client (Web application) in Google Cloud with the redirect URI
+# <APP_ORIGIN>/api/callback, then set both of these:
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=
+# Where the app is served; Google returns here. Locally that's the vite address.
+APP_ORIGIN=http://localhost:5000
+
+# Payments (Paddle). Without all four, Pro isn't offered. Use sandbox values locally.
+PADDLE_ENV=sandbox
+PADDLE_API_KEY=
+PADDLE_WEBHOOK_SECRET=
+PADDLE_PRICE_ID=
+PADDLE_CLIENT_TOKEN=

@@ -24,9 +24,11 @@ interface Source {
 
 interface SourcesPanelProps {
   notebookId: string;
+  /** Inside the course panel's Sources tab, which already names the list. */
+  embedded?: boolean;
 }
 
-export function SourcesPanel({ notebookId }: SourcesPanelProps) {
+export function SourcesPanel({ notebookId, embedded }: SourcesPanelProps) {
   const [showAddModal, setShowAddModal] = useState(false);
   const [addType, setAddType] = useState<"text" | "url">("text");
   const [title, setTitle] = useState("");
@@ -98,16 +100,22 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
 
   return (
     <div className="h-full flex flex-col bg-card">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-        <span className="font-medium text-sm">Sources</span>
+      <div className={`flex items-center justify-between px-4 py-3 border-b border-border ${embedded && sources.length === 0 ? "hidden" : ""}`}>
+        {embedded ? (
+          <span className="text-xs text-muted-foreground">Text and pages the assistant answers from</span>
+        ) : (
+          <span className="font-medium text-sm">Sources</span>
+        )}
         <Button
           variant="ghost"
           size="sm"
           onClick={() => setShowAddModal(true)}
-          className="h-7 w-7 p-0"
+          className={embedded ? "h-7 gap-1 px-2 text-xs" : "h-7 w-7 p-0"}
+          aria-label="Add source"
           data-testid="button-add-source"
         >
           <Plus className="w-4 h-4" strokeWidth={1.5} />
+          {embedded && "Add"}
         </Button>
       </div>
 
@@ -120,9 +128,13 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
           <div className="text-center py-8">
             <FileText className="w-5 h-5 mx-auto mb-3 text-muted-foreground" strokeWidth={1.5} />
             <p className="text-muted-foreground text-sm">No sources yet</p>
-            <p className="text-muted-foreground/60 text-xs mt-1">
-              Add text or URLs
+            <p className="text-muted-foreground text-xs mt-1">
+              Add text or a web page, and the assistant answers from it instead of the course.
             </p>
+            <Button variant="outline" size="sm" className="mt-4 gap-1.5" onClick={() => setShowAddModal(true)}>
+              <Plus className="w-3.5 h-3.5" strokeWidth={1.5} />
+              Add a source
+            </Button>
           </div>
         ) : (
           <div className="space-y-0.5">

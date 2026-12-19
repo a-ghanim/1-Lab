@@ -1,191 +1,526 @@
-import { useState, useRef, useEffect } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { motion, AnimatePresence } from "framer-motion";
-import { Send, Loader2, Bot, User, Trash2, MessageSquare } from "lucide-react";
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import ReactMarkdown from "react-markdown";
+import { ArrowDown, ArrowUp, ArrowUpRight, Check, Copy, RotateCcw, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-interface ChatMessage {
+export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   createdAt: string;
 }
 
+/** The server ends an answer that was stopped part-way with this line. */
+const STOPPED_MARK = "\n\n[stopped]";
+
+/**
+ * The question being answered now, or the last one that stopped or failed.
+ * `base` is how many saved messages there were when it was asked, so the
+ * saved list can tell what the server has kept since.
+ */
+type Pending = { question: string; base: number } & (
+  | { state: "thinking" }
+  | { state: "writing"; text: string }
+  | { state: "stopped"; text: string; note: string }
+  | { state: "error"; text: string; error: string; canRetry: boolean }
+);
+
 interface NotebookChatProps {
   notebookId: string;
+  moduleId?: string;
+  /** "Module 3" and its title, for the chip in the composer. */
+  moduleLabel?: string;
+  moduleTitle?: string;
+  hasNextModule?: boolean;
+  moduleCount: number;
+  generating?: boolean;
+  /** False while the open module is still being written: there is nothing to ask about yet. */
+  moduleReady?: boolean;
+  onShowSources: () => void;
+  onBusyChange?: (busy: boolean) => void;
 }
 
-export function NotebookChat({ notebookId }: NotebookChatProps) {
-  const [input, setInput] = useState("");
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const queryClient = useQueryClient();
+export function chatKey(notebookId: string) {
+  return ["/api/chat", notebookId];
+}
 
-  const { data: messages = [], isLoading } = useQuery<ChatMessage[]>({
-    queryKey: ["/api/chat", notebookId],
+export function useChatMessages(notebookId: string) {
+  return useQuery<ChatMessage[]>({
+    queryKey: chatKey(notebookId),
     queryFn: async () => {
       const res = await fetch(`/api/chat/${notebookId}`, { credentials: "include" });
-      if (!res.ok) return [];
+      // Thrown, not emptied: a failed reload keeps the conversation already on screen.
+      if (!res.ok) {
+        throw new Error(res.status === 401 ? "Your session ended. Reload the page to sign in again." : "Couldn't load the conversation.");
+      }
       return res.json();
     },
     enabled: !!notebookId,
   });
+}
 
-  const sendMessage = useMutation({
-    mutationFn: async (message: string) => {
+function starters(moduleTitle: string | undefined, hasNextModule: boolean | undefined) {
+  if (!moduleTitle) return [];
+  return [
+    `Summarise “${moduleTitle}” in five points`,
+    "Quiz me on this module",
+    "Explain the hardest idea in it more simply",
+    hasNextModule ? "How does this module connect to the next one?" : "What should I review from the whole course?",
+  ];
+}
+
+function failure(status: number, message: string) {
+  if (!navigator.onLine) return { error: "You're offline. Check your connection and try again.", canRetry: true };
+  if (status === 401) return { error: "Your session ended. Reload the page to sign in again.", canRetry: false };
+  // The daily allowance: trying again today can't work.
+  if (status === 429) return { error: message, canRetry: false };
+  return { error: message, canRetry: true };
+}
+
+export function NotebookChat({
+  notebookId,
+  moduleId,
+  moduleLabel,
+  moduleTitle,
+  hasNextModule,
+  moduleCount,
+  generating,
+  moduleReady = true,
+  onShowSources,
+  onBusyChange,
+}: NotebookChatProps) {
+  const queryClient = useQueryClient();
+  const inputId = useId();
+  const [input, setInput] = useState("");
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [status, setStatus] = useState("");
+  const [atBottom, setAtBottom] = useState(true);
+  const abortRef = useRef<AbortController | null>(null);
+  const opened = useRef(false);
+  const following = useRef(false);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const busy = pending?.state === "thinking" || pending?.state === "writing";
+
+  const { data: messages = [], isLoading, error: loadError } = useChatMessages(notebookId);
+
+  useEffect(() => onBusyChange?.(busy), [busy, onBusyChange]);
+
+  // Closing the panel stops the answer; the server keeps what was written, marked as stopped.
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  // A cleared conversation takes a stopped or failed answer with it.
+  useEffect(() => {
+    if (messages.length === 0 && pending && !busy) setPending(null);
+  }, [messages.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: chatKey(notebookId) });
+
+  const ask = async (question: string, retry = false) => {
+    if (abortRef.current) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const base = (queryClient.getQueryData<ChatMessage[]>(chatKey(notebookId)) ?? messages).length;
+    setPending({ state: "thinking", question, base });
+    following.current = true;
+    setStatus("Writing an answer…");
+    setAtBottom(true);
+    let text = "";
+    try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ notebookId, message }),
+        body: JSON.stringify({ notebookId, moduleId, message: question, retry }),
+        signal: controller.signal,
       });
-      if (!res.ok) throw new Error("Failed to send message");
-      return res.json();
-    },
-    onMutate: async (message) => {
-      await queryClient.cancelQueries({ queryKey: ["/api/chat", notebookId] });
-      const previous = queryClient.getQueryData(["/api/chat", notebookId]);
-      queryClient.setQueryData(["/api/chat", notebookId], (old: ChatMessage[] = []) => [
-        ...old,
-        { id: "temp-user", role: "user", content: message, createdAt: new Date().toISOString() },
-        { id: "temp-ai", role: "assistant", content: "...", createdAt: new Date().toISOString() },
-      ]);
-      return { previous };
-    },
-    onError: (_, __, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(["/api/chat", notebookId], context.previous);
+      if (!res.ok || !res.body) {
+        const body = await res.json().catch(() => ({}));
+        throw Object.assign(new Error(body.error || "The answer could not be written."), { status: res.status });
       }
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/chat", notebookId] });
-    },
-  });
-
-  const clearChat = useMutation({
-    mutationFn: async () => {
-      const res = await fetch(`/api/chat/${notebookId}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Failed to clear chat");
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/chat", notebookId] });
-    },
-  });
-
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!input.trim() || sendMessage.isPending) return;
-    sendMessage.mutate(input.trim());
-    setInput("");
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let finished = false;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split("\n\n");
+        buffer = events.pop() ?? "";
+        for (const event of events) {
+          if (!event.startsWith("data: ")) continue;
+          const data = JSON.parse(event.slice(6));
+          if (data.type === "text") {
+            text = data.text;
+            setPending({ state: "writing", question, base, text });
+          } else if (data.type === "done") {
+            finished = true;
+          } else if (data.type === "error") {
+            throw new Error(data.message);
+          }
+        }
+      }
+      if (!finished) throw new Error("The connection dropped before the answer finished.");
+      await refresh();
+      setPending(null);
+      setStatus("Answer ready.");
+    } catch (error: any) {
+      await refresh();
+      if (controller.signal.aborted) {
+        // The server saves a stopped answer a moment after the connection closes; wait for it,
+        // so the next question can't push it out of the thread.
+        if (text) {
+          for (let tries = 0; tries < 5; tries++) {
+            const saved = queryClient.getQueryData<ChatMessage[]>(chatKey(notebookId)) ?? [];
+            if (saved.length > base && saved[saved.length - 1].role === "assistant") break;
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            await refresh();
+          }
+        }
+        setPending(
+          text
+            ? { state: "stopped", question, base, text, note: "Stopped" }
+            : { state: "error", question, base, text, error: "Stopped before the answer began.", canRetry: true },
+        );
+        setStatus("Stopped.");
+      } else {
+        const { error: message, canRetry } = failure(error.status ?? 0, error.message);
+        setPending({ state: "error", question, base, text, error: message, canRetry });
+        setStatus(`Couldn't answer. ${message}`);
+      }
+    } finally {
+      abortRef.current = null;
+    }
   };
 
-  return (
-    <div className="flex flex-col h-full bg-card">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-        <div className="flex items-center gap-2">
-          <MessageSquare className="w-4 h-4" strokeWidth={1.5} />
-          <span className="font-medium text-sm">AI Assistant</span>
-        </div>
-        {messages.length > 0 && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => clearChat.mutate()}
-            disabled={clearChat.isPending}
-            className="text-muted-foreground hover:text-destructive"
-          >
-            <Trash2 className="w-4 h-4" />
-          </Button>
-        )}
-      </div>
+  // What the server has kept since the question was asked.
+  const since = pending ? messages.slice(pending.base) : [];
+  const questionSaved = since.some((m) => m.role === "user" && m.content === pending?.question);
+  const answerSaved = since.some((m) => m.role === "assistant");
+  const last = messages[messages.length - 1];
+  // A question saved without an answer (the page was closed, or an earlier answer failed).
+  const unanswered = !pending && last?.role === "user" ? last.content : null;
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+  // Opening the panel shows the end of the conversation. While an answer is written the
+  // thread follows it down, but never scrolls the question out of sight.
+  useLayoutEffect(() => {
+    const thread = threadRef.current;
+    if (!thread || isLoading) return;
+    const bottom = thread.scrollHeight - thread.clientHeight;
+    if (!opened.current) {
+      opened.current = true;
+      thread.scrollTop = bottom;
+    } else if (following.current && atBottom) {
+      const question = thread.querySelector<HTMLElement>("[data-latest-question]");
+      thread.scrollTop = question ? Math.min(bottom, question.offsetTop - 16) : bottom;
+    }
+  }, [messages, pending, atBottom, isLoading]);
+
+  useEffect(() => {
+    const textarea = inputRef.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
+  }, [input]);
+
+  const submit = (question = input) => {
+    const text = question.trim();
+    if (!text || busy || !moduleReady) return;
+    setInput("");
+    inputRef.current?.focus();
+    ask(text);
+  };
+
+  const empty = !isLoading && messages.length === 0 && !pending;
+  // The latest question, saved or not, is the one the thread keeps in view.
+  const latestQuestion = pending && !questionSaved ? -1 : messages.map((m) => m.role).lastIndexOf("user");
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-card">
+      <p className="sr-only" role="status" aria-live="polite">
+        {status}
+      </p>
+      <div
+        ref={threadRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 48);
+        }}
+        className="relative flex-1 min-h-0 overflow-y-auto"
+      >
         {isLoading ? (
-          <div className="flex items-center justify-center py-8">
-            <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+          <div className="space-y-3 p-4" role="status">
+            <span className="sr-only">Loading the conversation</span>
+            <div className="skeleton ml-auto h-4 w-2/3" />
+            <div className="skeleton h-4 w-full" />
+            <div className="skeleton h-4 w-5/6" />
           </div>
-        ) : messages.length === 0 ? (
-          <div className="text-center py-12">
-            <Bot className="w-5 h-5 mx-auto mb-3 text-muted-foreground" strokeWidth={1.5} />
-            <p className="text-muted-foreground text-sm">
-              Ask questions about your sources
+        ) : empty ? (
+          <div className="flex min-h-full flex-col justify-end px-4 pb-2 pt-8">
+            {loadError && <p className="mb-4 text-sm text-destructive">{(loadError as Error).message}</p>}
+            <h2 className="text-base font-medium tracking-tight">Ask about this course</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {generating ? (
+                "The course is still being written. Answers can only use the modules that are ready."
+              ) : (
+                <>
+                  Answers come from the module you're reading and the rest of the course, or from{" "}
+                  <button type="button" onClick={onShowSources} className="underline underline-offset-2 hover:text-foreground">
+                    sources you add
+                  </button>
+                  .
+                </>
+              )}
             </p>
-            <p className="text-muted-foreground/60 text-xs mt-1">
-              I'll answer based on your documents
-            </p>
+            {!generating && moduleReady && moduleCount > 0 && (
+              <ul className="mt-4 border-t border-border">
+                {starters(moduleTitle, hasNextModule).map((starter) => (
+                  <li key={starter} className="border-b border-border">
+                    <button
+                      type="button"
+                      onClick={() => submit(starter)}
+                      className="group -mx-1 flex w-[calc(100%+0.5rem)] items-center justify-between gap-3 px-1 py-2.5 text-left text-sm hover:bg-muted/60 focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-foreground"
+                    >
+                      <span>{starter}</span>
+                      <ArrowUpRight
+                        className="h-4 w-4 shrink-0 text-muted-foreground transition-opacity [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                        strokeWidth={1.5}
+                        aria-hidden
+                      />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         ) : (
-          <AnimatePresence mode="popLayout">
-            {messages.map((msg, idx) => (
-              <motion.div
-                key={msg.id || idx}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                className={`flex gap-3 ${msg.role === "user" ? "justify-end" : ""}`}
-              >
-                {msg.role === "assistant" && (
-                  <div className="p-1.5 bg-muted h-fit shrink-0">
-                    <Bot className="w-3.5 h-3.5 text-muted-foreground" strokeWidth={1.5} />
-                  </div>
+          <div className="space-y-6 px-4 py-5">
+            {loadError && <p className="text-sm text-destructive">{(loadError as Error).message}</p>}
+            {messages.map((message, index) =>
+              message.role === "user" ? (
+                <Question key={message.id} text={message.content} latest={index === latestQuestion} />
+              ) : (
+                <Answer key={message.id} text={message.content} />
+              ),
+            )}
+            {unanswered && (
+              <Notice text="This question has no answer yet.">
+                <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5" onClick={() => ask(unanswered, true)}>
+                  <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  Answer it
+                </Button>
+              </Notice>
+            )}
+            {pending && (
+              <>
+                {!questionSaved && <Question text={pending.question} latest />}
+                {pending.state === "thinking" && (
+                  <p className="text-sm" aria-hidden>
+                    <span className="sweep-text">Thinking…</span>
+                  </p>
                 )}
-                <div
-                  className={`max-w-[80%] px-3 py-2 text-sm ${
-                    msg.role === "user"
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-muted"
-                  }`}
-                >
-                  {msg.content === "..." ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
-                  )}
-                </div>
-                {msg.role === "user" && (
-                  <div className="p-1.5 bg-primary/10 h-fit shrink-0">
-                    <User className="w-3.5 h-3.5" strokeWidth={1.5} />
-                  </div>
+                {pending.state === "writing" && <Answer text={pending.text} writing />}
+                {pending.state === "stopped" && !answerSaved && <Answer text={pending.text} note={pending.note} />}
+                {pending.state === "error" && !answerSaved && (
+                  <>
+                    {pending.text && <Answer text={pending.text} note="Unfinished" />}
+                    <Notice text={pending.error} title="Couldn't answer." alert>
+                      {pending.canRetry && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-8 gap-1.5 px-2.5"
+                          onClick={() => {
+                            inputRef.current?.focus();
+                            ask(pending.question, questionSaved);
+                          }}
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
+                          Try again
+                        </Button>
+                      )}
+                    </Notice>
+                  </>
                 )}
-              </motion.div>
-            ))}
-          </AnimatePresence>
+              </>
+            )}
+          </div>
         )}
-        <div ref={messagesEndRef} />
       </div>
 
-      <form onSubmit={handleSubmit} className="p-3 border-t border-border">
-        <div className="flex gap-2">
-          <input
-            type="text"
+      <div className="relative shrink-0 px-3 pb-3 pt-2">
+        {!atBottom && !empty && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const thread = threadRef.current;
+              thread?.scrollTo({ top: thread.scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+            }}
+            className="absolute -top-10 left-1/2 h-8 -translate-x-1/2 gap-1.5 bg-card px-3 text-xs"
+          >
+            <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.5} />
+            Latest
+          </Button>
+        )}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+          className="border border-border bg-background transition-colors focus-within:border-foreground"
+        >
+          <label htmlFor={inputId} className="sr-only">
+            {moduleTitle ? "Ask about this module" : "Ask about this course"}
+          </label>
+          <textarea
+            id={inputId}
+            ref={inputRef}
+            rows={1}
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask about your sources..."
-            className="flex-1 px-3 py-2 bg-background border border-border text-sm focus:outline-none focus:ring-1 focus:ring-foreground/20 placeholder:text-muted-foreground"
-            disabled={sendMessage.isPending}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                submit();
+              }
+            }}
+            disabled={!moduleReady}
+            placeholder={
+              !moduleReady
+                ? "This module is still being written…"
+                : busy
+                  ? "Wait for the answer, or press Stop"
+                  : moduleTitle
+                    ? "Ask about this module…"
+                    : "Ask about this course…"
+            }
+            className="block w-full resize-none bg-transparent px-3 pt-2.5 text-base leading-6 placeholder:text-muted-foreground focus:outline-none sm:text-sm"
             data-testid="input-chat-message"
           />
-          <Button
-            type="submit"
-            size="icon"
-            disabled={!input.trim() || sendMessage.isPending}
-            className="h-9 w-9"
-            data-testid="button-send-message"
-          >
-            {sendMessage.isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+          <div className="flex items-center justify-between gap-2 px-2 pb-2 pt-1">
+            {moduleTitle ? (
+              <span className="min-w-0 truncate pl-1 text-xs text-muted-foreground" title={`${moduleLabel} · ${moduleTitle}`}>
+                {moduleLabel} · {moduleTitle}
+              </span>
             ) : (
-              <Send className="w-4 h-4" />
+              <span />
             )}
-          </Button>
+            {busy ? (
+              <Button
+                type="button"
+                size="icon"
+                onClick={() => abortRef.current?.abort()}
+                className="h-8 w-8 shrink-0"
+                aria-label="Stop answering"
+                data-testid="button-stop-message"
+              >
+                <Square className="h-3 w-3 fill-current" />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                size="icon"
+                disabled={!input.trim() || !moduleReady}
+                className="h-8 w-8 shrink-0 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+                aria-label="Send"
+                data-testid="button-send-message"
+              >
+                <ArrowUp className="h-4 w-4" strokeWidth={2} />
+              </Button>
+            )}
+          </div>
+        </form>
+        <p className="mt-1.5 text-xs text-muted-foreground">Answers are written by AI and can be wrong.</p>
+      </div>
+    </div>
+  );
+}
+
+function Question({ text, latest }: { text: string; latest?: boolean }) {
+  return (
+    <div className="flex justify-end" data-latest-question={latest ? "" : undefined}>
+      <p className="max-w-[85%] whitespace-pre-wrap break-words bg-muted px-3 py-2 text-sm">{text}</p>
+    </div>
+  );
+}
+
+function Notice({
+  text,
+  title,
+  alert,
+  children,
+}: {
+  text: string;
+  title?: string;
+  alert?: boolean;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="space-y-2.5 border border-border px-3 py-2.5 text-sm" role={alert ? "alert" : undefined}>
+      <p>
+        {title && <span className="font-medium">{title} </span>}
+        <span className="text-muted-foreground">{text}</span>
+      </p>
+      {children}
+    </div>
+  );
+}
+
+const Markdown = memo(function Markdown({ text }: { text: string }) {
+  return (
+    <ReactMarkdown
+      components={{
+        p: (props) => <p className="mb-3 last:mb-0" {...props} />,
+        ul: (props) => <ul className="mb-3 list-disc space-y-1 pl-5 last:mb-0" {...props} />,
+        ol: (props) => <ol className="mb-3 list-decimal space-y-1 pl-5 last:mb-0" {...props} />,
+        strong: (props) => <strong className="font-semibold" {...props} />,
+        h1: (props) => <p className="mb-2 font-semibold" {...props} />,
+        h2: (props) => <p className="mb-2 font-semibold" {...props} />,
+        h3: (props) => <p className="mb-2 font-semibold" {...props} />,
+        code: (props) => <code className="bg-muted px-1 py-0.5 text-[13px]" {...props} />,
+        pre: (props) => (
+          <pre className="mb-3 overflow-x-auto bg-muted p-3 text-[13px] [&_code]:bg-transparent [&_code]:p-0" {...props} />
+        ),
+        a: (props) => <a className="underline underline-offset-2" target="_blank" rel="noreferrer" {...props} />,
+      }}
+    >
+      {text}
+    </ReactMarkdown>
+  );
+});
+
+function Answer({ text, writing, note }: { text: string; writing?: boolean; note?: string }) {
+  const [copy, setCopy] = useState<"idle" | "done" | "failed">("idle");
+  const stopped = text.endsWith(STOPPED_MARK);
+  const body = stopped ? text.slice(0, -STOPPED_MARK.length) : text;
+  const label = note ?? (stopped ? "Stopped" : null);
+  return (
+    <div>
+      <div className="break-words text-[15px] leading-[1.65]">
+        <Markdown text={body} />
+      </div>
+      {!writing && (
+        <div className="mt-1.5 flex items-center gap-3 text-xs text-muted-foreground">
+          {label && <span>{label}</span>}
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard.writeText(body).then(
+                () => setCopy("done"),
+                () => setCopy("failed"),
+              );
+              setTimeout(() => setCopy("idle"), 2000);
+            }}
+            className="-mx-1.5 inline-flex min-h-8 items-center gap-1 px-1.5 hover:text-foreground focus-visible:outline focus-visible:outline-1 focus-visible:outline-foreground"
+          >
+            {copy === "done" ? <Check className="h-3.5 w-3.5" strokeWidth={1.5} /> : <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />}
+            <span aria-live="polite">{copy === "done" ? "Copied" : copy === "failed" ? "Couldn't copy" : "Copy"}</span>
+          </button>
         </div>
-      </form>
+      )}
     </div>
   );
 }

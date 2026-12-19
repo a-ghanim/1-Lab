@@ -1,0 +1,590 @@
+{
+  "title": "Music Theory Fundamentals",
+  "prompt": "basics of music theory",
+  "description": "How written music works, from one note on the staff to a whole chord progression.",
+  "estimatedHours": 5,
+  "modules": [
+    {
+      "title": "Sound, Notes, and the Staff",
+      "description": "Pitch, note names, clefs and how written notes map to sound.",
+      "order": 1,
+      "content": {
+        "overview": "The foundation of all musical expression lies in the physics of sound and the symbolic language used to represent it. Before one can compose a symphony or improvise a jazz solo, one must understand the fundamental relationship between acoustic vibrations and the written notation that captures them. This module explores the transition from raw sound waves to the organized system of pitch, note names, and the musical staff.\n\nWe begin by examining the nature of pitch—the perceived frequency of a sound—and how humans have historically categorized these frequencies into discrete intervals. This categorization led to the development of the chromatic scale, the twelve-tone system that serves as the backbone of Western music. Understanding how these frequencies relate to one another is essential for grasping melody, harmony, and rhythm.\n\nOnce the concept of pitch is established, we introduce the musical staff: the five-line grid that provides a spatial framework for musical notation. You will learn how clefs, such as the Treble and Bass clefs, act as 'keys' to decode the staff, assigning specific pitch names to specific lines and spaces. By the end of this module, you will be able to look at a written note on a staff and mentally translate its position into a specific pitch, bridging the gap between visual symbols and auditory reality.",
+        "keyPoints": [
+          "Pitch and Frequency: Pitch is the subjective perception of the objective frequency of a sound wave, measured in Hertz (Hz). Higher frequencies result in higher pitches.",
+          "The Chromatic Scale: The division of the octave into twelve equal semitones, forming the basis of Western tonal music through the use of natural notes and accidentals (sharps and flats).",
+          "The Musical Staff: A system of five horizontal lines and four spaces that provides a vertical dimension to represent pitch, where higher placement indicates higher frequency.",
+          "Clefs as Reference Points: Symbols placed at the beginning of the staff (like the Treble or Bass clef) that assign specific pitch names to the lines and spaces, providing a fixed anchor for reading.",
+          "Note Names and Octaves: The cyclical nature of music where the sequence of notes (A, B, C, D, E, F, G) repeats at higher or lower frequency ranges, known as octaves."
+        ],
+        "detailedExplanation": "To understand music, we must first understand sound. Sound is a longitudinal wave produced by vibrations that travel through a medium, such as air. In music theory, we focus on 'pitch,' which is our brain's interpretation of the frequency of these vibrations. Frequency is measured in cycles per second, or Hertz (Hz). For example, the standard tuning pitch 'A4' (the A above middle C) is traditionally set at 440 Hz. If we double this frequency to 880 Hz, we hear the same note, but one octave higher. This mathematical relationship is the cornerstone of musical intervals.\n\nThe Western musical system is primarily built upon the chromatic scale, which consists of twelve unique pitch classes. These are organized into seven 'natural' notes (A, B, C, D, E, F, G) and five 'accidental' notes (the sharps and flats between them). A sharp (#) raises a note by one semitone, while a flat (b) lowers it by one semitone. This twelve-tone system allows for the complex harmonic structures found in everything from Bach to contemporary pop.\n\nWriting these pitches down requires a standardized system called notation. The most common tool is the musical staff, consisting of five lines and four spaces. However, a staff without context is ambiguous; a note on the second line could be many different pitches depending on the register. This is where 'clefs' become vital. The Treble Clef (G-clef) circles the second line from the bottom, designating it as the note G4. The Bass Clef (F-clef) places two dots around the fourth line from the bottom, designating it as F3.\n\nWhen reading notation, we use a combination of the staff position and the clef to identify the note. For instance, in the Treble Clef, the spaces represent the notes F-A-C-E, while the lines represent E-G-B-D-F. This spatial mapping allows musicians to process complex information rapidly. The vertical axis of the staff represents pitch (frequency), while the horizontal axis (which we will cover in future modules) represents time.\n\nFinally, it is important to understand the concept of 'ledger lines.' Because the five-line staff has a limited range, we use small, temporary lines drawn above or below the staff to accommodate notes that are significantly higher or lower in pitch. This lets one compact system cover far more pitches than five lines could hold on their own.",
+        "examples": [
+          {
+            "title": "Calculating Octave Frequencies",
+            "content": "If a concert pitch A4 is 440 Hz, what is the frequency of A5? Because an octave represents a doubling of frequency, we use the formula: f_new = f_original * 2^n, where n is the number of octaves. For one octave up, n=1. Therefore, 440 * 2^1 = 880 Hz. For one octave down, n=-1, so 440 * 2^-1 = 220 Hz."
+          },
+          {
+            "title": "Decoding Treble Clef Notes",
+            "content": "Step 1: Identify the Clef. We see a Treble Clef, meaning the second line is G. Step 2: Locate the note. A note is placed on the third space from the bottom. Step 3: Use the mnemonic for spaces (F-A-C-E). The first space is F, second is A, third is C. Result: The note is C5."
+          },
+          {
+            "title": "The Relationship of Accidentals",
+            "content": "Consider the note C. If we apply a sharp (#), it becomes C#. If we then apply a flat (b) to that C#, it returns to C. This demonstrates that a sharp and a flat are inverse operations. In certain contexts, C# and Db are 'enharmonic equivalents,' meaning they sound the same but are written differently based on the musical key."
+          }
+        ],
+        "interactives": [
+          {
+            "widget": "keyboard",
+            "show": "scale",
+            "tonic": "C",
+            "scale": "major",
+            "section": "detailedExplanation",
+            "title": "The natural notes on a keyboard",
+            "prompt": "The white keys from C to C are the seven natural notes; the black keys are the sharps and flats. Press the A above middle C: it is A4, the 440 Hz tuning note."
+          }
+        ]
+      },
+      "estimatedMinutes": 50,
+      "quizzes": [
+        {
+          "question": "If a note is located on the bottom line of a Treble Clef staff, what is its pitch name?",
+          "options": [
+            "G",
+            "E",
+            "F",
+            "B"
+          ],
+          "correctAnswer": "E",
+          "explanation": "In the Treble Clef, the lines from bottom to top are E, G, B, D, and F. Therefore, the first line is E."
+        },
+        {
+          "question": "Which of the following best describes the relationship between frequency and pitch?",
+          "options": [
+            "As frequency increases, the pitch becomes lower.",
+            "Frequency and pitch are unrelated concepts.",
+            "As frequency increases, the pitch becomes higher.",
+            "Pitch is measured in Hertz, while frequency is measured in semitones."
+          ],
+          "correctAnswer": "As frequency increases, the pitch becomes higher.",
+          "explanation": "Pitch is the auditory perception of frequency. Higher vibrations per second (Hz) result in a higher perceived pitch."
+        },
+        {
+          "question": "A note is written on the fourth line of a Bass Clef. Which note is this?",
+          "options": [
+            "F",
+            "A",
+            "D",
+            "G"
+          ],
+          "correctAnswer": "F",
+          "explanation": "In the Bass Clef, the lines from bottom to top are G, B, D, F, and A, so the fourth line is F. This is the line the clef's two dots surround, which is why it is also called the F-clef. A is the fifth line, D the third and G the first."
+        }
+      ],
+      "resources": [
+        {
+          "type": "course",
+          "title": "Music theory lessons",
+          "author": "musictheory.net",
+          "url": "https://www.musictheory.net/lessons",
+          "summary": "Short animated lessons that start from the staff, clefs and ledger lines."
+        },
+        {
+          "type": "article",
+          "title": "Clef",
+          "author": "Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Clef",
+          "summary": "How a clef fixes the pitches of the staff, with every clef still in use."
+        }
+      ]
+    },
+    {
+      "title": "Rhythm, Meter, and Time Signatures",
+      "description": "How music is organized in time: beats, note values, simple and compound meter.",
+      "order": 2,
+      "content": {
+        "overview": "Rhythm is the organization of music in time. While melody and harmony describe which pitches we hear, rhythm describes when those sounds occur and how long they last. A melody played with different rhythms can become an entirely different piece: the same notes can sound like a lullaby or a march depending solely on rhythmic treatment.\n\nIn this module, you will learn the written language of rhythm: note values, their corresponding rests, and the system of dots and ties that extends or combines durations.\n\nStudents will learn to distinguish between simple and compound meters, a distinction that lies at the heart of rhythmic feel. We will also demystify the time signature, teaching you how to decode the numerical symbols that dictate how many beats are in a measure and which note value receives the beat. By the end of this module, you will possess the theoretical tools to analyze any rhythmic pattern and understand the mathematical logic that drives musical timing.",
+        "keyPoints": [
+          "The distinction between Pulse (the steady beat) and Rhythm (the actual pattern of sounds) is the foundation of temporal organization.",
+          "Note Values and Durations define the mathematical length of sounds, where each value is a fractional division of the preceding one (e.g., a half note is 1/2 of a whole note).",
+          "Meter is the organization of beats into regular groups, typically categorized into duple, triple, or quadruple patterns.",
+          "Simple Meter is characterized by beats that can be divided into two equal parts (e.g., 2/4, 3/4, 4/4), whereas Compound Meter features beats that divide into three equal parts (e.g., 6/8, 9/8, 12/8).",
+          "Time Signatures serve as the 'map' of a piece, with the top number counting the notes in each measure and the bottom number naming which note value is counted. In simple meter, that counted note is also the beat."
+        ],
+        "detailedExplanation": "To understand rhythm, one must first master the concept of 'Duration.' In Western music notation, duration is represented through a system of proportional values. Each value lasts half as long as the one before it: if we define a 'Whole Note' as the unit of 1, a 'Half Note' is 1/2, a 'Quarter Note' is 1/4, an 'Eighth Note' is 1/8, and a 'Sixteenth Note' is 1/16. This mathematical precision allows composers to communicate exact temporal relationships. The concept of the 'Beat' acts as the heartbeat of the music—an underlying, often implicit, steady pulse that the listener feels. Rhythm is the specific arrangement of these durations relative to that pulse.\n\nMeter is the higher-level organization of these beats. When we group beats into recurring patterns of strong and weak pulses, we create meter. For example, a pattern of 'Strong-weak-weak' creates a triple meter, while 'Strong-weak-medium-weak' creates a quadruple meter. This hierarchy of accents is what allows us to dance to music or tap our feet; our brains are naturally wired to seek out these periodic reinforcements of strength.\n\nThe most critical distinction for a student of theory is between Simple and Compound meter. In Simple Meter, the 'principal beat' is divisible by two. In 4/4 time, for example, the quarter note is the beat, and it can be split into two eighth notes. In Compound Meter, the principal beat is inherently divisible by three. In 6/8 time, the beat is actually a dotted quarter note, which is composed of three eighth notes. This difference fundamentally changes the 'feel' or 'groove' of the music: simple meter often feels driving and direct, while compound meter often feels swinging, rolling, or dance-like (as in a jig).\n\nTime signatures are the notation used to communicate these structures. A time signature consists of two numbers. The upper number (the numerator) tells us how many beats are contained within a single measure (or bar). The lower number (the denominator) tells us which note value represents one beat. For example, in 3/4 time, the '3' means there are three beats per measure, and the '4' means the quarter note receives the beat. In 2/2 time (also known as Cut Time), the '2' means there are two beats per measure, and the '2' means the half note receives the beat. Compound meters are the exception: the 6 in 6/8 counts eighth notes, and they group into two dotted-quarter beats.\n\nFinally, we must consider 'Syncopation' and 'Subdivision.' Subdivision is the act of breaking a beat into smaller parts (like turning a quarter note into two eighth notes) to maintain rhythmic flow. Syncopation occurs when the rhythmic emphasis is placed on the 'off-beats' or the weak parts of the meter, defying the expected pattern of accents. This creates musical tension and is a cornerstone of genres ranging from Jazz to Reggae and Funk.\n\nTwo small marks stretch a note past its plain value. A dot after a note adds half its length again, so a dotted half note lasts three quarter notes. A tie joins two notes of the same pitch into one longer sound, which is how a note can carry on across a bar line. Silence is written too: every note value has a matching rest that lasts exactly as long.",
+        "examples": [
+          {
+            "title": "Calculating Note Values in 4/4 Time",
+            "content": "Problem: How many eighth notes are required to fill two measures of 4/4 time? \nStep 1: Determine the total number of beats in one measure. In 4/4, there are 4 quarter-note beats per measure. \nStep 2: Calculate the total beats for two measures. 4 beats * 2 measures = 8 quarter-note beats. \nStep 3: Determine the relationship between a quarter note and an eighth note. One quarter note = 2 eighth notes. \nStep 4: Multiply the total quarter-note beats by the subdivision factor. 8 quarter notes * 2 = 16 eighth notes. \nResult: 16 eighth notes are needed."
+          },
+          {
+            "title": "Distinguishing Simple vs. Compound Feel",
+            "content": "Compare 3/4 time and 6/8 time. \nIn 3/4 (Simple Triple), the pulse is felt in three distinct beats: ONE-two-three, ONE-two-three. Each beat divides into two (e.g., 1-and, 2-and, 3-and). \nIn 6/8 (Compound Duple), the pulse is felt in two larger beats: ONE-two-three, FOUR-five-six. Each large beat is a dotted quarter note that divides into three eighth notes. While both have six eighth notes per measure, the 'accent' pattern (Strong-weak-weak, Strong-weak-weak) makes 6/8 feel like a rolling compound meter rather than a driving simple meter."
+          },
+          {
+            "title": "Real-World Application: Analyzing a Waltz",
+            "content": "A traditional Viennese Waltz is written in 3/4 time. When analyzing the rhythm, a musician looks for the 'Downbeat' (the first beat of the measure), which is traditionally emphasized with a strong bass note on beat 1, followed by two lighter chords on beats 2 and 3. This 'Strong-weak-weak' pattern is the rhythmic DNA of the waltz, allowing dancers to identify the start of each cycle and move in a circular motion consistent with the triple meter."
+          }
+        ],
+        "interactives": [
+          {
+            "widget": "sketch",
+            "section": "detailedExplanation",
+            "title": "How note values fill a bar of 4/4",
+            "prompt": "Pick a note value and play the bar: the beat stays the same while the notes get shorter.",
+            "brief": "One bar of 4/4 divided into whole, half, quarter, eighth or sixteenth notes, played over a steady beat.",
+            "code": "<div id=\"app\">\n<div class=\"row\" role=\"radiogroup\" aria-label=\"Note value\"></div>\n<div class=\"beats\" aria-hidden=\"true\"><span>1</span><span>2</span><span>3</span><span>4</span></div>\n<div class=\"bar\" aria-live=\"polite\"></div>\n<div class=\"foot\"><button type=\"button\" id=\"play\">Play one bar</button><span id=\"say\"></span></div>\n<p class=\"cap\">One bar of 4/4 at 80 beats a minute. Low clicks mark the beats; high clicks mark each note.</p>\n</div>\n<style>\n#app{padding:2px}\n.row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}\n.row button,#play{border:1px solid var(--border);background:var(--card);color:var(--foreground);padding:6px 10px;cursor:pointer;font-size:13px}\n.row button[aria-checked=true],#play{background:var(--foreground);color:var(--card);border-color:var(--foreground)}\n.beats{display:grid;grid-template-columns:repeat(4,1fr);font-size:12px;color:var(--muted-foreground);margin-bottom:4px}\n.bar{display:grid;gap:2px;height:56px;border:1px solid var(--foreground);padding:2px}\n.bar span{background:var(--muted);display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--muted-foreground);transition:background .08s}\n.bar span.on{background:var(--foreground);color:var(--card)}\n.foot{display:flex;align-items:center;gap:12px;margin-top:12px;font-size:13px}\n#say{color:var(--muted-foreground)}\n.cap{font-size:12px;color:var(--muted-foreground);margin:10px 0 0}\n</style>\n<script>\n(function(){\n  var values=[[\"Whole note\",1,\"4 beats\"],[\"Half note\",2,\"2 beats\"],[\"Quarter note\",4,\"1 beat\"],[\"Eighth note\",8,\"1/2 beat\"],[\"Sixteenth note\",16,\"1/4 beat\"]];\n  var pick=2, row=document.querySelector(\".row\"), bar=document.querySelector(\".bar\"), say=document.getElementById(\"say\");\n  values.forEach(function(v,i){\n    var b=document.createElement(\"button\");b.type=\"button\";b.setAttribute(\"role\",\"radio\");b.textContent=v[0];\n    b.onclick=function(){pick=i;draw()};row.appendChild(b);\n  });\n  function draw(){\n    var v=values[pick];\n    row.querySelectorAll(\"button\").forEach(function(b,i){b.setAttribute(\"aria-checked\",i===pick)});\n    bar.style.gridTemplateColumns=\"repeat(\"+v[1]+\",1fr)\";bar.innerHTML=\"\";\n    for(var i=0;i<v[1];i++){var s=document.createElement(\"span\");if(v[1]<=8)s.textContent=v[2];bar.appendChild(s)}\n    say.textContent=v[1]+\" \"+v[0].toLowerCase()+(v[1]>1?\"s\":\"\")+\" fill one bar\";\n  }\n  var ctx, timers=[];\n  function click(at,freq,level){\n    var o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=freq;\n    g.gain.setValueAtTime(level,at);g.gain.exponentialRampToValueAtTime(0.0001,at+0.06);\n    o.connect(g).connect(ctx.destination);o.start(at);o.stop(at+0.07);\n  }\n  document.getElementById(\"play\").onclick=function(){\n    ctx=ctx||new AudioContext();timers.forEach(clearTimeout);timers=[];\n    var beat=60/80, n=values[pick][1], len=4*beat/n, start=ctx.currentTime+0.1, cells=bar.children;\n    for(var b=0;b<4;b++)click(start+b*beat,600,b===0?0.5:0.3);\n    for(var i=0;i<n;i++){\n      click(start+i*len,1400,0.25);\n      (function(i){\n        timers.push(setTimeout(function(){cells[i]&&cells[i].classList.add(\"on\")},(0.1+i*len)*1000));\n        timers.push(setTimeout(function(){cells[i]&&cells[i].classList.remove(\"on\")},(0.1+i*len+Math.min(len,0.25))*1000));\n      })(i);\n    }\n  };\n  draw();\n})();\n</script>\n"
+          }
+        ]
+      },
+      "estimatedMinutes": 50,
+      "quizzes": [
+        {
+          "question": "What is the main difference between how 3/4 and 6/8 are felt, even though both contain the equivalent of six eighth notes per measure?",
+          "options": [
+            "3/4 is felt in three beats that divide into two, while 6/8 is felt in two beats that divide into three",
+            "3/4 is always faster than 6/8",
+            "6/8 has six equally strong beats while 3/4 has only three",
+            "There is no difference; they sound identical"
+          ],
+          "correctAnswer": "3/4 is felt in three beats that divide into two, while 6/8 is felt in two beats that divide into three",
+          "explanation": "A waltz counts ONE-two-three; 6/8 rocks in two big beats, each split in three."
+        },
+        {
+          "question": "In a 6/8 time signature, what is the fundamental unit that receives the beat?",
+          "options": [
+            "The eighth note",
+            "The quarter note",
+            "The dotted quarter note",
+            "The half note"
+          ],
+          "correctAnswer": "The dotted quarter note",
+          "explanation": "In compound meters like 6/8, eighth notes are grouped in threes. Six eighth notes make two groups of three, and each group lasts as long as one dotted quarter note, which is the beat."
+        },
+        {
+          "question": "Which of the following best describes the difference between Simple and Compound meter?",
+          "options": [
+            "Simple meter has more beats per measure than compound meter.",
+            "Simple meter beats divide into two equal parts, while compound meter beats divide into three.",
+            "Compound meter is always faster than simple meter.",
+            "Simple meter uses only quarter notes, while compound meter uses only eighth notes."
+          ],
+          "correctAnswer": "Simple meter beats divide into two equal parts, while compound meter beats divide into three.",
+          "explanation": "This is the defining characteristic. Simple meter (like 2/4 or 4/4) is based on a duple subdivision of the beat, whereas compound meter (like 6/8 or 9/8) is based on a triple subdivision of the beat."
+        },
+        {
+          "question": "If a piece of music is in 3/4 time, how many eighth notes are contained in a single measure?",
+          "options": [
+            "3",
+            "4",
+            "6",
+            "8"
+          ],
+          "correctAnswer": "6",
+          "explanation": "In 3/4 time, there are 3 quarter notes per measure. Since each quarter note contains 2 eighth notes, we calculate 3 * 2 = 6 eighth notes per measure."
+        }
+      ],
+      "resources": [
+        {
+          "type": "article",
+          "title": "Time signature",
+          "author": "Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Time_signature",
+          "summary": "Simple, compound and irregular meters, with notated examples."
+        },
+        {
+          "type": "course",
+          "title": "Fundamentals of Music Theory",
+          "author": "University of Edinburgh, on Coursera",
+          "url": "https://www.coursera.org/learn/edinburgh-music-theory",
+          "summary": "A short course on reading and writing Western notation."
+        },
+        {
+          "type": "article",
+          "title": "Syncopation",
+          "author": "Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Syncopation",
+          "summary": "How accents off the beat work, from Bach to reggae."
+        }
+      ]
+    },
+    {
+      "title": "Scales and Key Signatures",
+      "description": "How major and minor scales are built, and what it means for music to be in a key.",
+      "order": 3,
+      "content": {
+        "overview": "The architecture of Western music is built upon the foundation of scales and keys. A scale is a graduated series of notes, arranged in ascending or descending order, that serves as the raw material for melodies and harmonies. Understanding how these scales are constructed is not merely an academic exercise; it is the essential first step in grasping how tonal relationships function, how tension and resolution are created, and how composers establish a sense of 'home' within a piece of music.\n\nIn this module, we will transition from understanding individual intervals to seeing how those intervals combine to form structured patterns. We will explore the Major scale—the cornerstone of Western tonality—and its relative counterpart, the Natural Minor scale. By mastering the mathematical and auditory patterns of these scales, you will begin to see the underlying logic that governs almost all popular and classical music.\n\nFurthermore, we will introduce the concept of the 'Key Signature.' A key signature is a shorthand notation used in musical scores to indicate which notes are to be played as sharps or flats throughout a piece. Learning to read and derive key signatures will allow you to instantly identify the tonal center of a composition, providing you with a roadmap for improvisation, composition, and advanced music theory analysis.",
+        "keyPoints": [
+          "The Major Scale Pattern: Constructed using a specific sequence of Whole (W) and Half (H) steps: W-W-H-W-W-W-H. This pattern defines the unique 'bright' character of the major tonality.",
+          "The Natural Minor Scale Pattern: Constructed using the sequence W-H-W-W-H-W-W, resulting in a 'darker' or more melancholic emotional quality compared to the major scale.",
+          "The Concept of Tonal Center: The 'tonic' is the first note of a scale and serves as the gravitational center of a key. All other notes in the scale are heard in relation to this home note.",
+          "Key Signatures and the Circle of Fifths: Key signatures use sharps (#) or flats (b) at the beginning of a staff to maintain the integrity of a scale pattern without needing accidentals on every note.",
+          "Relative Major and Minor: Every major scale has a relative minor scale that shares the exact same key signature, starting on the sixth degree of the major scale."
+        ],
+        "detailedExplanation": "To understand scales, one must first master the concept of the 'step.' In music theory, we distinguish between a Half Step (semitone)—the smallest interval in Western music, such as moving from E to F—and a Whole Step (tone), which consists of two half steps, such as moving from C to D. A scale is essentially a formulaic arrangement of these steps.\n\nThe Major Scale is the most significant scale in Western music. Its formula (W-W-H-W-W-W-H) creates a specific set of intervals relative to the tonic. For example, in C Major, the notes are C, D, E, F, G, A, B, C. Notice there are no sharps or flats because the intervals between these natural notes perfectly match the major scale formula. When we move to a key like G Major, we must alter the F to an F# to maintain that specific W-W-H-W-W-W-H pattern. This 'alteration' is what we record in the key signature.\n\nMinor scales are more complex because there are three variations: Natural, Harmonic, and Melodic. The Natural Minor scale (e.g., A Minor: A, B, C, D, E, F, G, A) follows the pattern W-H-W-W-H-W-W. However, to increase the 'pull' toward the tonic, composers often use the Harmonic Minor, which raises the 7th note by a half step, or the Melodic Minor, which alters the 6th and 7th notes during ascending passages to create a smoother melodic line.\n\nA 'Key' is the tonal environment established by a scale. When a piece of music is 'in the key of C Major,' it means the music is centered around the note C, uses the notes of the C Major scale, and typically concludes with a cadence that resolves to C. This creates a sense of stability. The 'Key Signature' is the practical application of this; instead of writing a sharp symbol next to every F in a piece of music in G Major, we simply place one sharp at the beginning of the staff.\n\nThe relationship between keys is often mapped using the Circle of Fifths. This is a visual representation of the relationship between the 12 tones of the chromatic scale, their corresponding key signatures, and the order of sharps and flats. Moving clockwise around the circle adds a sharp to the key signature (moving in fifths), while moving counter-clockwise adds a flat (moving in fourths). This tool is indispensable for understanding modulation—the process of changing from one key to another within a single piece of music.",
+        "examples": [
+          {
+            "title": "Deriving the G Major Scale",
+            "content": "Step 1: Start with the tonic, G. \nStep 2: Apply the Major Scale formula: W-W-H-W-W-W-H.\n- G + Whole step = A\n- A + Whole step = B\n- B + Half step = C\n- C + Whole step = D\n- D + Whole step = E\n- E + Whole step = F# (We must use F# because E to F is a half step, but we need a whole step here)\n- F# + Half step = G\nResult: G, A, B, C, D, E, F#. The key signature for G Major contains one sharp (F#)."
+          },
+          {
+            "title": "Finding the Relative Minor",
+            "content": "To find the relative minor of any major scale, locate the 6th degree of that scale. \nExample: In C Major (C, D, E, F, G, A, B), the 6th note is A. \nTherefore, A Minor is the relative minor of C Major. \nVerification: If you play the A Natural Minor scale (A, B, C, D, E, F, G, A), you will notice it uses the exact same notes as C Major, meaning they share the same key signature (no sharps or flats)."
+          },
+          {
+            "title": "Real-World Application: Identifying Keys in Pop Music",
+            "content": "Imagine you are looking at a lead sheet for a pop song. The song uses the chords C, F, and G. These chords are built on the 1st, 4th, and 5th degrees of the C Major scale. Because the song centers on C and uses these specific diatonic chords, you can conclude the song is in the key of C Major. This knowledge allows a bass player to know that the 'root' notes they should focus on are C, F, and G, and a soloist to know which scale to use for improvisation."
+          }
+        ],
+        "interactives": [
+          {
+            "widget": "keyboard",
+            "show": "scale",
+            "tonic": "C",
+            "scale": "major",
+            "section": "detailedExplanation",
+            "title": "Build a scale from its pattern of steps",
+            "prompt": "Change the key to G and see which note changes: F becomes F♯, the one sharp in G major's key signature. Then try natural minor."
+          }
+        ]
+      },
+      "estimatedMinutes": 50,
+      "quizzes": [
+        {
+          "question": "What is the correct sequence of steps for constructing a Major scale?",
+          "options": [
+            "W-H-W-W-H-W-W",
+            "W-W-H-W-W-W-H",
+            "W-W-W-H-W-W-H",
+            "H-W-W-H-W-W-W"
+          ],
+          "correctAnswer": "W-W-H-W-W-W-H",
+          "explanation": "The Major scale pattern is uniquely defined by the sequence of two whole steps, a half step, three whole steps, and a final half step. The pattern W-H-W-W-H-W-W is the Natural Minor scale."
+        },
+        {
+          "question": "If a piece of music has one sharp (F#) in its key signature, what is its relative minor key?",
+          "options": [
+            "E Minor",
+            "A Minor",
+            "D Minor",
+            "G Minor"
+          ],
+          "correctAnswer": "E Minor",
+          "explanation": "One sharp (F#) indicates the key of G Major. Its relative minor starts on the 6th degree of the scale: G, A, B, C, D, E. So the relative minor is E Minor, which shares the same single sharp."
+        },
+        {
+          "question": "Which of the following best describes the relationship between a 'Key' and a 'Scale'?",
+          "options": [
+            "A scale is the collection of notes, while a key is the tonal center established by those notes.",
+            "A key is a collection of notes, while a scale is the mathematical formula.",
+            "They are exactly the same thing and can be used interchangeably in all contexts.",
+            "A scale determines the key signature, but the key signature does not affect the scale."
+          ],
+          "correctAnswer": "A scale is the collection of notes, while a key is the tonal center established by those notes.",
+          "explanation": "While often used loosely, technically the scale is the set of intervals/notes, and the 'key' refers to the musical environment or 'home base' created when those notes are used to build a piece of music around a tonic."
+        }
+      ],
+      "resources": [
+        {
+          "type": "article",
+          "title": "Circle of fifths",
+          "author": "Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Circle_of_fifths",
+          "summary": "All the key signatures on one diagram, and where it came from."
+        }
+      ]
+    },
+    {
+      "title": "Intervals and Chords",
+      "description": "Measuring the distance between notes and stacking thirds into triads and seventh chords.",
+      "order": 4,
+      "content": {
+        "overview": "In the architecture of music, if notes are the individual bricks, then intervals are the mortar that defines the relationship between them. This module explores the fundamental concept of musical intervals—the measurement of distance in pitch between two notes—and how these intervals serve as the building blocks for harmonic structures. Understanding intervals is critical for any musician, as it provides the mathematical and auditory basis for melody, harmony, and chord construction.\n\nOnce we master the measurement of intervals, we transition from linear relationships (two notes) to vertical structures (multiple notes). This is achieved through the process of 'stacking thirds,' a method of building chords. We will move from the simplest harmonic unit, the triad, to more complex structures known as seventh chords. By learning how these intervals combine, you will begin to see music not just as a sequence of sounds, but as a sophisticated system of tension and resolution.\n\nBy the end of this module, you will be able to identify intervals by name and quality, calculate the distance between any two notes in any key, and construct major, minor, diminished, and augmented triads and seventh chords. This knowledge is the gateway to advanced harmony, improvisation, and composition.",
+        "keyPoints": [
+          "Interval Identification: Distinguishing between melodic intervals (notes played in sequence) and harmonic intervals (notes played simultaneously) while identifying size (number) and quality (major, minor, perfect, augmented, diminished).",
+          "The Perfect vs. Major/Minor Dichotomy: Understanding that perfect intervals (unisons, fourths, fifths, and octaves) follow different rules of quality than major and minor intervals (seconds, thirds, sixths, and sevenths).",
+          "Triad Construction: The process of building a three-note chord by stacking a third and a fifth above a root note, forming the basis of Western tonal harmony.",
+          "Chord Qualities: How the specific combination of major and minor intervals within a triad determines its emotional character (Major, Minor, Diminished, or Augmented).",
+          "Seventh Chord Expansion: Extending triads by adding a fourth note (a seventh) above the root, creating higher levels of harmonic tension and color."
+        ],
+        "detailedExplanation": "The study of intervals begins with two primary metrics: number and quality. The 'number' of an interval is determined by counting the lines and spaces on a staff from the first note to the second. For example, from C to E is a third. However, the number alone is insufficient to describe the sound; we must also define the 'quality.' Intervals are categorized into two main families. The first family consists of 'Perfect' intervals: the Unison, Perfect 4th, Perfect 5th, and Octave. These intervals are characterized by their stability and lack of 'color.' The second family consists of 'Major' and 'Minor' intervals: seconds, thirds, sixths, and sevenths. A Major 3rd is larger than a Minor 3rd by one semitone. These two families interact: a Perfect 5th can become Augmented if widened by a semitone, or Diminished if narrowed by a semitone.\n\nMathematically, we can view intervals through the lens of semitones (the smallest distance in Western equal temperament). A Major 3rd consists of 4 semitones, a Minor 3rd consists of 3 semitones, a Perfect 5th consists of 7 semitones, and a Perfect 4th consists of 5 semitones. Mastering this conversion is essential for rapid ear training and sight-reading.\n\nMoving from intervals to chords, we encounter the concept of 'tertian harmony,' which refers to harmony built in thirds. A triad is the most fundamental chord, consisting of a Root, a Third, and a Fifth. The relationship between the Root and the Third determines the chord's primary character. If the interval is a Major 3rd, the chord is Major. If the interval is a Minor 3rd, the chord is Minor. The relationship between the Third and the Fifth then determines the final quality. For instance, a Major triad has a Major 3rd and a Perfect 5th. A Minor triad has a Minor 3rd and a Perfect 5th. A Diminished triad has a Minor 3rd and a Diminished 5th, while an Augmented triad has a Major 3rd and an Augmented 5th.\n\nTo add more complexity and 'flavor,' we introduce seventh chords. A seventh chord is constructed by adding a seventh interval above the root to a pre-existing triad. Four of the most common types of seventh chord are: Major 7th (Major triad + Major 7th), Dominant 7th (Major triad + Minor 7th), Minor 7th (Minor triad + Minor 7th), and Half-Diminished 7th (Diminished triad + Minor 7th). The Dominant 7th, in particular, is the engine of Western music, creating the tension that demands resolution to the tonic chord.\n\nIn real-world application, these structures are the DNA of songwriting. A pop song might rely heavily on the emotional stability of Major and Minor triads, while Jazz utilizes the tension of extended seventh and ninth chords to create sophisticated textures. Understanding these building blocks allows a musician to deconstruct any piece of music and reconstruct it in a different key or style.",
+        "examples": [
+          {
+            "title": "Calculating Interval Quality",
+            "content": "Problem: Identify the interval between Eb and G. \nStep 1: Count the distance. E to G is a third (E-F-G). \nStep 2: Count semitones. Eb to E (1), E to F (2), F to Gb (3), Gb to G (4). \nStep 3: Match semitones to quality. 4 semitones in a third indicates a Major 3rd. \nResult: Major 3rd."
+          },
+          {
+            "title": "Building a Diminished Triad",
+            "content": "Problem: Construct a Diminished triad starting on B. \nStep 1: Identify the Root (B). \nStep 2: Apply a Minor 3rd above the root. B + 3 semitones = D. \nStep 3: Apply a Diminished 5th above the root. B + 6 semitones = F. \nResult: B-D-F is a B Diminished triad."
+          },
+          {
+            "title": "The Dominant 7th Chord in C Major",
+            "content": "Problem: Find the Dominant 7th chord in the key of C Major. \nStep 1: Identify the 5th scale degree of C Major (C-D-E-F-G). The root is G. \nStep 2: Build a Major triad on G (G-B-D). \nStep 3: Add a Minor 7th above the root. G to F is a Minor 7th (10 semitones). \nResult: G-B-D-F is the G7 chord, the dominant 7th of C Major."
+          }
+        ],
+        "interactives": [
+          {
+            "widget": "keyboard",
+            "show": "chord",
+            "root": "C",
+            "chord": "major",
+            "section": "detailedExplanation",
+            "title": "Triads and seventh chords",
+            "prompt": "Switch between major, minor, diminished and augmented, and listen to how the third and the fifth move. Then try the seventh chords."
+          }
+        ]
+      },
+      "estimatedMinutes": 50,
+      "quizzes": [
+        {
+          "question": "Which of the following intervals is considered a 'Perfect' interval?",
+          "options": [
+            "Major 3rd",
+            "Minor 6th",
+            "Perfect 5th",
+            "Augmented 4th"
+          ],
+          "correctAnswer": "Perfect 5th",
+          "explanation": "Perfect intervals include the Unison, 4th, 5th, and Octave. Major and Minor intervals apply to 2nds, 3rds, 6ths, and 7ths. An Augmented 4th is a modified Perfect 4th."
+        },
+        {
+          "question": "A triad consists of a Root, a Third, and a Fifth. If a triad has a Minor 3rd and a Diminished 5th, what is its quality?",
+          "options": [
+            "Major",
+            "Minor",
+            "Augmented",
+            "Diminished"
+          ],
+          "correctAnswer": "Diminished",
+          "explanation": "A Major triad has a Major 3rd and Perfect 5th. A Minor triad has a Minor 3rd and Perfect 5th. An Augmented triad has a Major 3rd and Augmented 5th. A Diminished triad is specifically defined by a Minor 3rd and a Diminished 5th."
+        },
+        {
+          "question": "How many semitones are contained in a Major 3rd?",
+          "options": [
+            "2 semitones",
+            "3 semitones",
+            "4 semitones",
+            "5 semitones"
+          ],
+          "correctAnswer": "4 semitones",
+          "explanation": "A Minor 3rd contains 3 semitones, while a Major 3rd contains 4 semitones. A Perfect 4th contains 5 semitones."
+        }
+      ],
+      "resources": [
+        {
+          "type": "article",
+          "title": "Triad (music)",
+          "author": "Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Triad_(music)",
+          "summary": "How the four kinds of triad are built, with audio."
+        }
+      ]
+    },
+    {
+      "title": "Chord Progressions and Harmony",
+      "description": "How chords move: function, cadences and common progressions.",
+      "order": 5,
+      "content": {
+        "overview": "Harmony is the vertical dimension of music, representing the simultaneous sounding of multiple notes to create chords. While melody provides the horizontal narrative, harmony provides the emotional context and structural foundation. This module explores the mechanics of chord progressions—the sequential movement of chords that creates a sense of direction, tension, and resolution. Understanding how chords interact is essential for any composer, songwriter, or arranger, as it allows for the intentional manipulation of musical emotion.\n\nAt the heart of harmonic movement is the concept of 'functional harmony.' In tonal music, chords are not merely random collections of notes; they possess specific roles relative to a central tonic. We will examine how chords function as points of stability (consonance) or points of instability (dissonance). By mastering these functions, students can move beyond simple patterns and begin to understand the underlying logic that governs much of Western classical, jazz, and popular music.\n\nIn this module, you will learn to identify the primary functions of chords within a key, the structural significance of cadences, and the most common harmonic patterns used across genres. We will transition from viewing chords as isolated entities to seeing them as part of a dynamic, flowing system. By the end of this lesson, you will be able to analyze existing progressions and construct your own to evoke specific musical responses.",
+        "keyPoints": [
+          "Tonal Functionality: The classification of chords into Tonic (stability), Subdominant (departure/transition), and Dominant (tension/drive) roles.",
+          "The Role of the Dominant: Understanding how the V chord (and its variations) creates a psychological need to resolve back to the I chord.",
+          "Cadences as Punctuation: The use of harmonic endings—Authentic, Plagal, Half, and Deceptive—to signal the end of phrases or sections.",
+          "Diatonic Chord Construction: How to derive the seven standard chords from a major or minor scale and assign them functional roles.",
+          "Voice Leading Principles: The art of moving individual chord members smoothly to create cohesive and pleasing progressions."
+        ],
+        "detailedExplanation": "To understand chord progressions, one must first master the concept of 'Harmonic Function.' In a standard major key, the seven diatonic chords are categorized into three functional groups. The Tonic (I) is the home base, representing total stability and rest. The Subdominant (IV and ii) serves as a bridge, moving the harmony away from the tonic and creating a sense of movement or preparation. The Dominant (V and vii°) creates the highest level of tension, characterized by a strong pull toward the tonic, often driven by the presence of the leading tone.\n\nThe relationship between the V chord and the I chord is the most fundamental movement in tonal music. For example, in C Major, the G7 chord contains a B (the leading tone) and an F (the fourth scale degree). Together they form a tritone, the most restless interval in the key: the B wants to resolve up to C, and the F wants to resolve down to E. This 'gravity' is what makes the progression V-I feel so satisfying to the human ear.\n\nCadences act as the 'punctuation marks' of a musical sentence. An Authentic Cadence (V to I) acts like a period, providing a strong sense of finality. A Half Cadence (ending on V) acts like a comma or a question mark, leaving the listener waiting for more. A Plagal Cadence (IV to I), often called the 'Amen Cadence,' provides a softer, more meditative resolution. Finally, a Deceptive Cadence (V to vi) subverts expectations by moving to a chord that sounds similar to the tonic but lacks its stability, effectively extending the musical phrase.\n\nBeyond simple triads, composers use 'Secondary Dominants' to temporarily shift the tonal center. A secondary dominant is a chord outside the home key that functions as a V chord to a non-tonic chord. For instance, in the key of C Major, playing a D7 (the V of V) before a G chord adds color and directional strength. This technique is a cornerstone of sophisticated songwriting and classical development.\n\nFinally, we must consider 'Voice Leading.' A progression is not just a series of block chords; it is the movement of individual voices (Soprano, Alto, Tenor, Bass). Effective voice leading minimizes large leaps and utilizes common tones between chords. For example, when moving from C Major (C-E-G) to F Major (F-A-C), the 'C' stays the same while the other notes move by step. This creates a smooth, professional sound that avoids the 'jumpy' quality of amateur arrangements.",
+        "examples": [
+          {
+            "title": "The Standard Pop Progression (I-V-vi-IV)",
+            "content": "One of the most ubiquitous progressions in modern music is the I-V-vi-IV. In the key of C Major, this would be C - G - Am - F. Step-by-step analysis: 1. C (Tonic) establishes the home key. 2. G (Dominant) introduces tension. 3. Am (Submediant/Relative Minor) provides a momentary emotional shift or 'darkness.' 4. F (Subdominant) prepares the ear to loop back to the C tonic. This cycle is highly effective because it balances stability, tension, and emotional variety."
+          },
+          {
+            "title": "Analyzing a Deceptive Cadence",
+            "content": "Imagine a piece in G Major. The progression begins G (I) -> C (IV) -> D7 (V). At this point, the listener expects a return to G. However, the composer instead plays Em (vi). This is a Deceptive Cadence. Because Em shares two notes with G Major (E and G), the transition is smooth, but because it is a minor chord, the 'resolution' is denied, creating a sense of surprise or melancholy that allows the music to continue rather than ending abruptly."
+          },
+          {
+            "title": "Secondary Dominant Application",
+            "content": "In the key of C Major, a standard progression might be C - F - G - C. To add sophistication, we can insert a secondary dominant. We want to emphasize the F chord (the IV). The V of F is C7, which is the home chord with a Bb added. The progression becomes: C (I) -> C7 (V of IV) -> F (IV) -> G7 (V) -> C (I). The added Bb sits outside the key of C Major and wants to fall to A, the third of F, so the C7 pulls the ear toward the F chord."
+          }
+        ],
+        "interactives": [
+          {
+            "widget": "keyboard",
+            "show": "progression",
+            "tonic": "C",
+            "mode": "major",
+            "chords": [
+              "I",
+              "IV",
+              "V7",
+              "I"
+            ],
+            "section": "detailedExplanation",
+            "title": "An authentic cadence in C major",
+            "prompt": "Play it, then press V7 and I on their own: hear the B in G7 rise to C and the F fall to E."
+          }
+        ]
+      },
+      "estimatedMinutes": 50,
+      "quizzes": [
+        {
+          "question": "Which chord function is primarily responsible for creating the highest level of tension and driving the music back to the tonic?",
+          "options": [
+            "Tonic Function",
+            "Subdominant Function",
+            "Dominant Function",
+            "Submediant Function"
+          ],
+          "correctAnswer": "Dominant Function",
+          "explanation": "The Dominant function (V and vii°) contains the leading tone, which creates a strong acoustic and psychological pull toward the tonic, establishing the highest level of tension in a progression."
+        },
+        {
+          "question": "A musical phrase ends on a V chord, leaving the listener feeling as though the music is unfinished or asking a question. What type of cadence is this?",
+          "options": [
+            "Authentic Cadence",
+            "Half Cadence",
+            "Plagal Cadence",
+            "Deceptive Cadence"
+          ],
+          "correctAnswer": "Half Cadence",
+          "explanation": "A Half Cadence ends on the dominant (V), which acts like a musical question mark, signaling that more music is required to resolve the tension."
+        },
+        {
+          "question": "In the key of D Major, which of the following represents a Deceptive Cadence?",
+          "options": [
+            "A to D",
+            "G to D",
+            "A to Bm",
+            "D to A"
+          ],
+          "correctAnswer": "A to Bm",
+          "explanation": "In D Major the dominant (V) is A and the vi chord is B minor. A deceptive cadence moves from V to vi, so it is A to Bm. A to D is an authentic cadence, G to D is plagal, and D to A is a half cadence."
+        }
+      ],
+      "resources": [
+        {
+          "type": "article",
+          "title": "Cadence",
+          "author": "Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Cadence",
+          "summary": "Each kind of cadence, with audio examples."
+        },
+        {
+          "type": "article",
+          "title": "Voice leading",
+          "author": "Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Voice_leading",
+          "summary": "How individual lines move between chords."
+        }
+      ]
+    },
+    {
+      "title": "Putting It All Together: Analyzing and Creating Music",
+      "description": "Using everything so far to analyze a short piece and write one.",
+      "order": 6,
+      "content": {
+        "overview": "Welcome to the culminating module of our Music Theory Fundamentals course. Throughout the previous modules, you have meticulously built a toolkit of essential concepts: rhythm, melody, harmony, scales, and intervals. You have learned how to identify a major scale, how to build a triad, and how to recognize the emotional weight of a cadence. However, music theory is not merely a collection of isolated rules; it is a language. To truly master this language, one must move beyond identification and toward synthesis—the ability to see how these individual elements interact to create a cohesive musical narrative.\n\nIn this module, we transition from the role of a student observing rules to that of an analyst and a creator. Analysis is the process of deconstructing a musical work to understand its architecture. By breaking a piece down into its constituent parts—such as its harmonic progression, melodic contour, and rhythmic motifs—we gain insight into why certain pieces move us and how composers achieve specific effects. This 'reverse engineering' is the most effective way to internalize the patterns that govern Western tonal music.\n\nOnce you have mastered the art of analysis, we will apply those same principles to the act of creation. You will learn how to use a 'top-down' approach to composition, starting with a structural framework (such as an AABA form) and filling it with melodic and harmonic content. By the end of this module, you will no longer see a sheet of music as a series of daunting notes, but as a structured landscape of tension and release, logic and emotion, which you can both navigate and build yourself.",
+        "keyPoints": [
+          "Structural Analysis: Identifying formal structures like Binary (AB), Ternary (ABA), and Rondo (ABACA) to understand the roadmap of a piece.",
+          "Harmonic Progression Mapping: Tracing the movement of chords through a piece to identify key changes, modulations, and the use of functional harmony (Tonic, Subdominant, Dominant).",
+          "Melodic Contour and Motifs: Recognizing the 'cells' of music—short melodic fragments that are repeated, inverted, or transposed to create unity.",
+          "The Tension-Release Cycle: Understanding how dissonance (tension) and consonance (resolution) drive the forward momentum of a composition.",
+          "Compositional Workflow: Moving from a conceptual idea to a structured draft using a systematic approach of melody, harmony, and rhythm integration."
+        ],
+        "detailedExplanation": "To analyze music effectively, one must employ a multi-layered approach. The first layer is 'Form.' Form is the architecture of music. Just as a building has a foundation, walls, and a roof, a musical piece has sections. In common practice period music, we often see 'Period Structure,' consisting of an Antecedent phrase (a question) and a Consequent phrase (an answer). Understanding these patterns allows an analyst to predict where a piece is going, which is essential for both performance and composition.\n\nThe second layer is 'Harmonic Function.' In tonal music, chords are not chosen at random; they serve specific roles. The Tonic (I) provides a sense of home or rest. The Dominant (V) creates a strong urge to return to the tonic. The Subdominant (IV) provides a sense of movement away from the tonic. A standard progression like I - IV - V - I creates a complete narrative arc. When analyzing, we look for 'Cadences'—the punctuation marks of music. An Authentic Cadence (V to I) feels like a period at the end of a sentence, while a Half Cadence (ending on V) feels like a comma or a question mark.\n\nThirdly, we must consider 'Motivic Development.' A motif is a short musical idea, often just a few notes, that serves as the building block for a larger work. Consider Beethoven's 5th Symphony: the famous 'da-da-da-dum' is a motif. Composers develop these motifs through techniques such as *Repetition* (playing it again), *Sequence* (playing it higher or lower), *Inversion* (flipping the intervals upside down), and *Augmentation* (stretching the rhythm out). This creates 'thematic unity,' making the music feel like a single, coherent thought rather than a random collection of sounds.\n\nWhen moving into creation, the process often begins with 'Harmonic Rhythm'—the rate at which chords change. A slow harmonic rhythm creates a sense of stability and grandeur, while a fast harmonic rhythm can create urgency or complexity. Once a chord progression is established, the composer layers the melody on top. A successful melody often follows the 'stepwise motion with occasional leaps' rule, ensuring it is singable while still having expressive peaks and valleys.\n\nFinally, the integration of rhythm and texture completes the work. Texture refers to how many layers of sound are present (monophonic, homophonic, or polyphonic). In modern songwriting, we most commonly use homophony: a clear melody supported by chordal accompaniment. By combining these elements—Form, Harmony, Motif, and Texture—you move from simply 'writing notes' to 'composing music.'",
+        "examples": [
+          {
+            "title": "Structural Analysis of a Ternary Form",
+            "content": "Imagine a simple folk song in the form ABA. Section A (the theme) is played in C Major, establishing the home key. Section B (the contrast) is played in G Major, introducing new melodic shapes and perhaps a slightly more agitated rhythm. This creates 'tension' through key change. Finally, Section A returns in C Major, providing 'resolution' and a sense of completion. When analyzing, we label these sections to see how the composer balanced familiarity with novelty."
+          },
+          {
+            "title": "Motivic Development in Action",
+            "content": "Step 1: Create a motif (C - D - E). Step 2: Use Repetition (C - D - E). Step 3: Use Sequence (F - G - A). Step 4: Use Inversion (C - B - A), so the line that climbed now falls by step, staying in the key. With these four steps, a three-note idea can grow into a whole melody that still sounds like one thought."
+          },
+          {
+            "title": "Real-World Application - The Pop Song Structure",
+            "content": "Most modern pop hits follow a variation of the 'Verse-Chorus' form. The Verse provides the narrative (lower energy, more rhythmic movement), an optional Pre-Chorus builds tension (rising pitch/intensity), and the Chorus provides the emotional payoff (the 'hook,' highest energy, most memorable melody). Not every song uses every part. 'Let It Be' by The Beatles has no pre-chorus: its verse opens on the home chord, C, and its chorus opens on A minor, so the same small set of chords feels new."
+          }
+        ]
+      },
+      "estimatedMinutes": 60,
+      "quizzes": [
+        {
+          "question": "If a musical phrase ends on the Dominant chord (V), what type of cadence has occurred, and what is the psychological effect?",
+          "options": [
+            "Authentic Cadence; it feels like a complete resolution.",
+            "Half Cadence; it feels unfinished or like a question.",
+            "Plagal Cadence; it feels like a gentle conclusion.",
+            "Deceptive Cadence; it feels like a surprising turn."
+          ],
+          "correctAnswer": "Half Cadence; it feels unfinished or like a question.",
+          "explanation": "A Half Cadence ends on the V chord, which creates tension because the ear expects a return to the Tonic (I). This makes it feel like a pause or a question rather than a finality."
+        },
+        {
+          "question": "Which technique involves flipping a melodic motif upside down (changing the direction of the intervals)?",
+          "options": [
+            "Transposition",
+            "Augmentation",
+            "Inversion",
+            "Retrograde"
+          ],
+          "correctAnswer": "Inversion",
+          "explanation": "Inversion is the process of mirroring the intervals of a melody. If the original motif goes up a major third, the inversion goes down a major third. Transposition changes the pitch level, Augmentation changes the rhythm, and Retrograde plays the melody backward."
+        },
+        {
+          "question": "You are analyzing a piece and notice it follows an A-B-A-C-A pattern. What formal structure is this?",
+          "options": [
+            "Binary Form",
+            "Ternary Form",
+            "Rondo Form",
+            "Sonata Form"
+          ],
+          "correctAnswer": "Rondo Form",
+          "explanation": "Rondo form is characterized by a recurring principal theme (A) that alternates with several contrasting episodes (B, C, etc.). The pattern A-B-A-C-A is a classic example of this structure."
+        }
+      ],
+      "resources": [
+        {
+          "type": "article",
+          "title": "Musical form",
+          "author": "Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Musical_form",
+          "summary": "Binary, ternary, rondo and the other common shapes of a piece."
+        },
+        {
+          "type": "article",
+          "title": "Motif (music)",
+          "author": "Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Motif_(music)",
+          "summary": "How short ideas hold a piece together, including Beethoven's Fifth."
+        }
+      ]
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "What does frequency measure, and in what unit?",
+      "back": "Vibrations per second, in hertz (Hz). Higher frequency sounds higher in pitch."
+    },
+    {
+      "front": "A4 is 440 Hz. What is A5?",
+      "back": "880 Hz. Going up an octave doubles the frequency."
+    },
+    {
+      "front": "What does a treble clef tell you?",
+      "back": "The second line from the bottom is G4."
+    },
+    {
+      "front": "What does a bass clef tell you?",
+      "back": "The fourth line from the bottom is F3."
+    },
+    {
+      "front": "How many different pitch classes are in the chromatic scale?",
+      "back": "Twelve: seven natural notes and five sharps or flats between them."
+    },
+    {
+      "front": "What are ledger lines for?",
+      "back": "Writing notes that sit above or below the five-line staff."
+    }
+  ]
+}

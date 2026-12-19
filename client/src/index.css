@@ -25,7 +25,8 @@
   --color-accent: hsl(0 0% 9%);
   --color-accent-foreground: hsl(0 0% 100%);
   
-  --color-destructive: hsl(0 84% 60%);
+  /* 45% lightness: red text on the paper background needs 4.5:1 (60% measured 3.4). */
+  --color-destructive: hsl(0 72% 45%);
   --color-destructive-foreground: hsl(0 0% 100%);
   
   --color-border: hsl(48 10% 83%);
@@ -226,6 +227,25 @@
     );
     background-size: 200% 100%;
     animation: skeletonSweep 1.8s ease-in-out infinite;
+  }
+
+  /* Words with the same slow sweep, for a status that is still working ("Thinking…") */
+  .sweep-text {
+    background-image: linear-gradient(
+      90deg,
+      var(--color-muted-foreground) 0%,
+      var(--color-foreground) 50%,
+      var(--color-muted-foreground) 100%
+    );
+    background-size: 200% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    animation: skeletonSweep 1.8s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sweep-text { animation: none; }
   }
 
   /* A short bar travelling along its parent track: work in progress, unknown duration */
