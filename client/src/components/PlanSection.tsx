@@ -218,7 +218,7 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
   let notice: ReactNode = null;
   let strong = false;
   if (billing && returned === "success" && pro) {
-    notice = "Pro is on. You can write up to 50 courses a day now.";
+    notice = "Pro is on. You can write up to 5 courses a day now.";
     strong = true;
   } else if (waiting) {
     notice = confirming
@@ -317,10 +317,10 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
                   at <span className="whitespace-nowrap">{priceWithTax}</span>
                 </>
               )}
-              .<span className="block">Up to 50 courses a day.</span>
+              .<span className="block">Up to 5 courses a day.</span>
             </>
           ) : (
-            "Up to 50 courses a day."
+            "Up to 5 courses a day."
           )}
           <span className="mt-1 block">
             {ending
@@ -337,10 +337,10 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
     } else if (billing.available && billing.price) {
       detail = (
         <>
-          Up to 15 courses a day.
+          Up to 3 courses a day.
           <span id={pitchId} className="block">
             <span className="mt-2 block">
-              Pro writes up to 50 courses a day and keeps working when the shared limit for everyone is full.
+              Pro writes up to 5 courses a day, with more module rewrites and AI answers.
             </span>
             <span className="mt-2 block">
               {formatPrice(billing.price)} plus any tax. Cancel any time; full refund within 14 days. Paddle takes the
@@ -372,14 +372,14 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
         </Button>
       );
     } else if (billing.configured) {
-      detail = "Up to 15 courses a day. Couldn't load Pro's price just now.";
+      detail = "Up to 3 courses a day. Couldn't load Pro's price just now.";
       action = (
         <Button ref={actionRef} variant="outline" onClick={() => refetch()} disabled={isFetching}>
           {isFetching ? "Trying…" : "Try again"}
         </Button>
       );
     } else {
-      detail = "Up to 15 courses a day. Pro isn't open yet.";
+      detail = "Up to 3 courses a day. Pro isn't open yet.";
     }
 
     body = (

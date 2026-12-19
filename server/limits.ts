@@ -5,22 +5,22 @@ import { db } from "./db";
 import { billingConfigured } from "./billing";
 
 /**
- * The public demo pays for its AI and runs on free daily allowances for database writes and
- * storage. Each visitor gets a share, and the demo as a whole has a daily cap. Reading the
- * sample course and answering its quizzes keeps working when the AI share is spent.
- * "Visitor" is a signed-in account, or for guests an IP address (people on one network share it).
+ * Daily allowances. Each signed-in account has its own, and one account never uses up another's.
+ * Guests need no account, so they count by network address (people on one network share it), and
+ * all guests together draw from one site-wide pool, so opening guest sessions can't run up the bill.
+ * Reading courses and answering quizzes never counts.
  */
 const DAILY = {
-  course: { visitor: 15, everyone: 60 },
-  module: { visitor: 6, everyone: 30 },
-  quick: { visitor: 25, everyone: 100 },
-  guest: { visitor: 30, everyone: 300 },
-  write: { visitor: 400, everyone: 5000 },
+  course: { account: 3, guest: 1, allGuests: 20 },
+  module: { account: 6, guest: 2, allGuests: 30 },
+  quick: { account: 25, guest: 10, allGuests: 100 },
+  guest: { account: 30, guest: 30, allGuests: 300 },
+  write: { account: 400, guest: 200, allGuests: 5000 },
 } as const;
 
-// What Pro pays for: a larger share of each AI allowance, and no shared demo cap.
+// What Pro pays for: a larger allowance.
 const PRO_DAILY: Partial<Record<keyof typeof DAILY, number>> = {
-  course: 50,
+  course: 5,
   module: 40,
   quick: 200,
   write: 2000,
@@ -32,72 +32,75 @@ export class LimitReached extends Error {
   status = 429;
 }
 
-const MESSAGES: Record<Allowance, [visitor: string, everyone: string]> = {
-  course: [
-    "You've written all the courses you can today. The ones you have are still here, and you can write more tomorrow.",
-    "The demo has written all the courses it can today. The sample course is still open, and new ones start again tomorrow.",
-  ],
-  module: [
-    "You've rewritten as many modules as you can today. Try again tomorrow.",
-    "The demo has used up today's writing. Try again tomorrow.",
-  ],
-  quick: [
-    "You've used today's AI answers. Try again tomorrow.",
-    "The demo has used up today's AI answers. Try again tomorrow.",
-  ],
-  guest: [
-    "You've opened the demo many times today. Try again tomorrow.",
-    "The demo is full for today. Try again tomorrow.",
-  ],
-  write: [
-    "You've saved as much as you can today. Try again tomorrow.",
-    "The demo has saved all it can today. Try again tomorrow.",
-  ],
+const WHAT: Record<Allowance, string> = {
+  course: "all of today's courses",
+  module: "all of today's module rewrites",
+  quick: "all of today's AI answers",
+  guest: "the guest sessions allowed today from your network",
+  write: "everything you can save today",
 };
 
-const PRO_MESSAGES: Record<Allowance, string> = {
-  course: "You've written all 50 of today's courses. You can write more tomorrow.",
-  module: "You've rewritten as many modules as you can today. Try again tomorrow.",
-  quick: "You've used today's AI answers. Try again tomorrow.",
-  guest: MESSAGES.guest[0],
-  write: MESSAGES.write[0],
+const AGAIN: Record<Allowance, string> = {
+  course: "write more",
+  module: "rewrite more",
+  quick: "ask more",
+  guest: "open more",
+  write: "save more",
 };
+
+/** "in 5 hours" or "in 40 minutes": allowances start again at midnight UTC. */
+function untilReset(now: Date): string {
+  const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+  const minutes = Math.ceil((next - now.getTime()) / 60_000);
+  if (minutes < 60) return `in ${minutes} minute${minutes === 1 ? "" : "s"}`;
+  const hours = Math.round(minutes / 60);
+  return `in ${hours} hour${hours === 1 ? "" : "s"}`;
+}
 
 function countFor(day: string, scope: string): number {
   const row = db.select().from(usage).where(sql`${usage.day} = ${day} and ${usage.scope} = ${scope}`).get();
   return row?.count ?? 0;
 }
 
-/** Takes one from the visitor's and the demo's allowance, or throws LimitReached. */
+/** Takes one from the allowance, or throws LimitReached with what to do next. */
 export function spend(req: Request, kind: Allowance) {
-  const day = new Date().toISOString().slice(0, 10);
-  // A signed-in account has its own share, wherever it connects from; guests share by address
-  // (a guest is free to open, so a per-guest share would be no limit at all).
+  const now = new Date();
+  const day = now.toISOString().slice(0, 10);
   const user = req.user as { claims?: { sub?: string }; guest?: boolean } | undefined;
-  const who = user?.claims?.sub && user.guest === false ? `user:${user.claims.sub}` : (req.headers["cf-connecting-ip"] ?? req.ip);
-  const visitor = `${kind}:${who}`;
-  const everyone = `${kind}:*`;
-
-  // The plan is read from the database, not the session: the Paddle webhook can change it at any time.
   const signedIn = user?.claims?.sub && user.guest === false ? user.claims.sub : null;
+  // The plan is read from the database, not the session: the Paddle webhook can change it at any time.
   const pro = !!signedIn && db.select({ plan: users.plan }).from(users).where(sql`${users.id} = ${signedIn}`).get()?.plan === "pro";
-  const own = pro ? (PRO_DAILY[kind] ?? DAILY[kind].visitor) : DAILY[kind].visitor;
 
-  if (countFor(day, visitor) >= own) {
-    if (pro) throw new LimitReached(PRO_MESSAGES[kind]);
-    // Where paying would help, say so: a signed-in free account can upgrade; a guest must sign in first.
-    const offer =
-      kind === "course" && billingConfigured()
-        ? signedIn
-          ? " Pro writes up to 50 a day: upgrade in Settings."
-          : " Sign in with Google to get your own allowance."
-        : "";
-    throw new LimitReached(MESSAGES[kind][0] + offer);
+  const own = signedIn ? `${kind}:user:${signedIn}` : `${kind}:${req.headers["cf-connecting-ip"] ?? req.ip}`;
+  const limit = pro ? (PRO_DAILY[kind] ?? DAILY[kind].account) : signedIn ? DAILY[kind].account : DAILY[kind].guest;
+  const scopes = [own];
+
+  if (countFor(day, own) >= limit) {
+    let next = `You can ${AGAIN[kind]} ${untilReset(now)}.`;
+    if (kind === "course" && !pro && billingConfigured()) {
+      next = signedIn
+        ? `Pro writes up to ${PRO_DAILY.course} a day: upgrade in Settings, or write more ${untilReset(now)}.`
+        : `Sign in with Google for ${DAILY.course.account} a day, or write more ${untilReset(now)}.`;
+    } else if (!signedIn && kind !== "guest") {
+      next = `Sign in with Google for a larger allowance, or ${AGAIN[kind]} ${untilReset(now)}.`;
+    }
+    throw new LimitReached(`You've used ${WHAT[kind]}. ${next}`);
   }
-  if (!pro && countFor(day, everyone) >= DAILY[kind].everyone) throw new LimitReached(MESSAGES[kind][1]);
+
+  if (!signedIn) {
+    const pool = `${kind}:guests`;
+    if (countFor(day, pool) >= DAILY[kind].allGuests) {
+      throw new LimitReached(
+        kind === "guest"
+          ? `Guest access is full for today. Sign in with Google to keep going.`
+          : `Guests have used today's allowance. Sign in with Google to keep going: your account gets its own.`,
+      );
+    }
+    scopes.push(pool);
+  }
 
   db.delete(usage).where(sql`${usage.day} < ${day}`).run();
-  for (const scope of [visitor, everyone]) {
+  for (const scope of scopes) {
     db.insert(usage)
       .values({ day, scope, count: 1 })
       .onConflictDoUpdate({ target: [usage.day, usage.scope], set: { count: sql`${usage.count} + 1` } })

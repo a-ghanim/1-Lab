@@ -31,6 +31,17 @@
             "title": "The Relationship of Accidentals",
             "content": "Consider the note C. If we apply a sharp (#), it becomes C#. If we then apply a flat (b) to that C#, it returns to C. This demonstrates that a sharp and a flat are inverse operations. In certain contexts, C# and Db are 'enharmonic equivalents,' meaning they sound the same but are written differently based on the musical key."
           }
+        ],
+        "interactives": [
+          {
+            "widget": "keyboard",
+            "show": "scale",
+            "tonic": "C",
+            "scale": "major",
+            "section": "detailedExplanation",
+            "title": "The natural notes on a keyboard",
+            "prompt": "The white keys from C to C are the seven natural notes; the black keys are the sharps and flats. Press the A above middle C: it is A4, the 440 Hz tuning note."
+          }
         ]
       },
       "estimatedMinutes": 50,
@@ -112,6 +123,16 @@
           {
             "title": "Real-World Application: Analyzing a Waltz",
             "content": "A traditional Viennese Waltz is written in 3/4 time. When analyzing the rhythm, a musician looks for the 'Downbeat' (the first beat of the measure), which is traditionally emphasized with a strong bass note on beat 1, followed by two lighter chords on beats 2 and 3. This 'Strong-weak-weak' pattern is the rhythmic DNA of the waltz, allowing dancers to identify the start of each cycle and move in a circular motion consistent with the triple meter."
+          }
+        ],
+        "interactives": [
+          {
+            "widget": "sketch",
+            "section": "detailedExplanation",
+            "title": "How note values fill a bar of 4/4",
+            "prompt": "Pick a note value and play the bar: the beat stays the same while the notes get shorter.",
+            "brief": "One bar of 4/4 divided into whole, half, quarter, eighth or sixteenth notes, played over a steady beat.",
+            "code": "<div id=\"app\">\n<div class=\"row\" role=\"radiogroup\" aria-label=\"Note value\"></div>\n<div class=\"beats\" aria-hidden=\"true\"><span>1</span><span>2</span><span>3</span><span>4</span></div>\n<div class=\"bar\" aria-live=\"polite\"></div>\n<div class=\"foot\"><button type=\"button\" id=\"play\">Play one bar</button><span id=\"say\"></span></div>\n<p class=\"cap\">One bar of 4/4 at 80 beats a minute. Low clicks mark the beats; high clicks mark each note.</p>\n</div>\n<style>\n#app{padding:2px}\n.row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}\n.row button,#play{border:1px solid var(--border);background:var(--card);color:var(--foreground);padding:6px 10px;cursor:pointer;font-size:13px}\n.row button[aria-checked=true],#play{background:var(--foreground);color:var(--card);border-color:var(--foreground)}\n.beats{display:grid;grid-template-columns:repeat(4,1fr);font-size:12px;color:var(--muted-foreground);margin-bottom:4px}\n.bar{display:grid;gap:2px;height:56px;border:1px solid var(--foreground);padding:2px}\n.bar span{background:var(--muted);display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--muted-foreground);transition:background .08s}\n.bar span.on{background:var(--foreground);color:var(--card)}\n.foot{display:flex;align-items:center;gap:12px;margin-top:12px;font-size:13px}\n#say{color:var(--muted-foreground)}\n.cap{font-size:12px;color:var(--muted-foreground);margin:10px 0 0}\n</style>\n<script>\n(function(){\n  var values=[[\"Whole note\",1,\"4 beats\"],[\"Half note\",2,\"2 beats\"],[\"Quarter note\",4,\"1 beat\"],[\"Eighth note\",8,\"1/2 beat\"],[\"Sixteenth note\",16,\"1/4 beat\"]];\n  var pick=2, row=document.querySelector(\".row\"), bar=document.querySelector(\".bar\"), say=document.getElementById(\"say\");\n  values.forEach(function(v,i){\n    var b=document.createElement(\"button\");b.type=\"button\";b.setAttribute(\"role\",\"radio\");b.textContent=v[0];\n    b.onclick=function(){pick=i;draw()};row.appendChild(b);\n  });\n  function draw(){\n    var v=values[pick];\n    row.querySelectorAll(\"button\").forEach(function(b,i){b.setAttribute(\"aria-checked\",i===pick)});\n    bar.style.gridTemplateColumns=\"repeat(\"+v[1]+\",1fr)\";bar.innerHTML=\"\";\n    for(var i=0;i<v[1];i++){var s=document.createElement(\"span\");if(v[1]<=8)s.textContent=v[2];bar.appendChild(s)}\n    say.textContent=v[1]+\" \"+v[0].toLowerCase()+(v[1]>1?\"s\":\"\")+\" fill one bar\";\n  }\n  var ctx, timers=[];\n  function click(at,freq,level){\n    var o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=freq;\n    g.gain.setValueAtTime(level,at);g.gain.exponentialRampToValueAtTime(0.0001,at+0.06);\n    o.connect(g).connect(ctx.destination);o.start(at);o.stop(at+0.07);\n  }\n  document.getElementById(\"play\").onclick=function(){\n    ctx=ctx||new AudioContext();timers.forEach(clearTimeout);timers=[];\n    var beat=60/80, n=values[pick][1], len=4*beat/n, start=ctx.currentTime+0.1, cells=bar.children;\n    for(var b=0;b<4;b++)click(start+b*beat,600,b===0?0.5:0.3);\n    for(var i=0;i<n;i++){\n      click(start+i*len,1400,0.25);\n      (function(i){\n        timers.push(setTimeout(function(){cells[i]&&cells[i].classList.add(\"on\")},(0.1+i*len)*1000));\n        timers.push(setTimeout(function(){cells[i]&&cells[i].classList.remove(\"on\")},(0.1+i*len+Math.min(len,0.25))*1000));\n      })(i);\n    }\n  };\n  draw();\n})();\n</script>\n"
           }
         ]
       },
@@ -213,6 +234,17 @@
             "title": "Real-World Application: Identifying Keys in Pop Music",
             "content": "Imagine you are looking at a lead sheet for a pop song. The song uses the chords C, F, and G. These chords are built on the 1st, 4th, and 5th degrees of the C Major scale. Because the song centers on C and uses these specific diatonic chords, you can conclude the song is in the key of C Major. This knowledge allows a bass player to know that the 'root' notes they should focus on are C, F, and G, and a soloist to know which scale to use for improvisation."
           }
+        ],
+        "interactives": [
+          {
+            "widget": "keyboard",
+            "show": "scale",
+            "tonic": "C",
+            "scale": "major",
+            "section": "detailedExplanation",
+            "title": "Build a scale from its pattern of steps",
+            "prompt": "Change the key to G and see which note changes: F becomes F♯, the one sharp in G major's key signature. Then try natural minor."
+          }
         ]
       },
       "estimatedMinutes": 50,
@@ -288,6 +320,17 @@
             "title": "The Dominant 7th Chord in C Major",
             "content": "Problem: Find the Dominant 7th chord in the key of C Major. \nStep 1: Identify the 5th scale degree of C Major (C-D-E-F-G). The root is G. \nStep 2: Build a Major triad on G (G-B-D). \nStep 3: Add a Minor 7th above the root. G to F is a Minor 7th (10 semitones). \nResult: G-B-D-F is the G7 chord, the dominant 7th of C Major."
           }
+        ],
+        "interactives": [
+          {
+            "widget": "keyboard",
+            "show": "chord",
+            "root": "C",
+            "chord": "major",
+            "section": "detailedExplanation",
+            "title": "Triads and seventh chords",
+            "prompt": "Switch between major, minor, diminished and augmented, and listen to how the third and the fifth move. Then try the seventh chords."
+          }
         ]
       },
       "estimatedMinutes": 50,
@@ -362,6 +405,23 @@
           {
             "title": "Secondary Dominant Application",
             "content": "In the key of C Major, a standard progression might be C - F - G - C. To add sophistication, we can insert a secondary dominant. We want to emphasize the F chord (the IV). The V of F is C7, which is the home chord with a Bb added. The progression becomes: C (I) -> C7 (V of IV) -> F (IV) -> G7 (V) -> C (I). The added Bb sits outside the key of C Major and wants to fall to A, the third of F, so the C7 pulls the ear toward the F chord."
+          }
+        ],
+        "interactives": [
+          {
+            "widget": "keyboard",
+            "show": "progression",
+            "tonic": "C",
+            "mode": "major",
+            "chords": [
+              "I",
+              "IV",
+              "V7",
+              "I"
+            ],
+            "section": "detailedExplanation",
+            "title": "An authentic cadence in C major",
+            "prompt": "Play it, then press V7 and I on their own: hear the B in G7 rise to C and the F fall to E."
           }
         ]
       },

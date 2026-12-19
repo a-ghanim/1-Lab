@@ -202,14 +202,14 @@ export function Pricing() {
       <h2>Free</h2>
       <ul>
         <li>$0</li>
-        <li>Up to 15 courses a day</li>
-        <li>Sign in with Google, or try it as a guest</li>
+        <li>Up to 3 courses a day</li>
+        <li>Sign in with Google. As a guest, without signing in, you can write 1 course a day</li>
       </ul>
 
       <h2>Pro</h2>
       <ul>
         <li>$8 a month, plus any tax where you live</li>
-        <li>Up to 50 courses a day, and it keeps working when the shared limit for everyone is full</li>
+        <li>Up to 5 courses a day, plus more module rewrites and AI answers</li>
         <li>Renews monthly. Cancel any time in Settings, under Plan</li>
         <li>
           Full refund within 14 days of a payment. See <Link href="/refunds">Refunds</Link>
