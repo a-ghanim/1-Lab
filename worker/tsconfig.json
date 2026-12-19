@@ -1,0 +1,15 @@
+{
+  // Type-check the Worker on its own: the CI deploy job first runs `wrangler types`,
+  // which writes worker-configuration.d.ts here (gitignored).
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "lib": ["es2022"],
+    "types": [],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": ["index.ts", "worker-configuration.d.ts"]
+}

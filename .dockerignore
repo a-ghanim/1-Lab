@@ -1,0 +1,15 @@
+# Keep the image to what the app needs, and secrets out of it.
+.git
+.github
+node_modules
+dist
+.env
+.env.*
+!.env.example
+worker
+wrangler.jsonc
+.wrangler
+docs
+attached_assets
+archive
+*.log

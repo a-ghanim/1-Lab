@@ -102,7 +102,31 @@ Starts the app and a local PostgreSQL instance.
 
 ## Deployment
 
-Deployment instructions can be added in a separate guide.
+1Lab runs on Cloudflare: a Worker (`worker/index.ts`) starts the app's container, built from the `Dockerfile`, and passes requests to it. `wrangler.jsonc` holds the setup.
+
+`.github/workflows/deploy.yml` runs it:
+
+- **Every pull request:** type-check the app and the Worker, then build.
+- **Every push to `main` (each merge):** the same checks, then `drizzle-kit push` applies schema changes, then `wrangler deploy` ships the Worker, the new image and the secrets. Running containers switch to the new build on their next request.
+
+A schema change that would drop or rename data stops the deploy, because it needs a prompt. Run `npm run db:push` yourself for those, then re-run the workflow.
+
+### One-time setup
+
+In GitHub, under **Settings → Environments → production**, add:
+
+| Name | Kind | Value |
+|---|---|---|
+| `CLOUDFLARE_API_TOKEN` | Secret | Cloudflare API token from the "Edit Cloudflare Workers" template |
+| `CLOUDFLARE_ACCOUNT_ID` | Secret | The Cloudflare account to deploy to |
+| `DATABASE_URL` | Secret | Production Postgres connection string |
+| `SESSION_SECRET` | Secret | Long random string |
+| `OIDC_ISSUER_URL` | Secret | OIDC issuer discovery URL |
+| `OIDC_CLIENT_ID` | Secret | OIDC client ID |
+| `ANTHROPIC_API_KEY` | Secret | Optional: turns on the AI features |
+| `APP_ORIGIN` | Variable | Public origin, e.g. `https://1lab.example.com` |
+
+The first deploy creates the `one-breath-lab` Worker at `one-breath-lab.<your-subdomain>.workers.dev`. Add a custom domain to it in the Cloudflare dashboard, and set `APP_ORIGIN` to match.
 
 ## License
 
