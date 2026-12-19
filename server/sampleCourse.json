@@ -113,6 +113,54 @@
             "title": "Real-World Application: Analyzing a Waltz",
             "content": "A traditional Viennese Waltz is written in 3/4 time. When analyzing the rhythm, a musician looks for the 'Downbeat' (the first beat of the measure), which is traditionally emphasized with a strong bass note on beat 1, followed by two lighter chords on beats 2 and 3. This 'Strong-weak-weak' pattern is the rhythmic DNA of the waltz, allowing dancers to identify the start of each cycle and move in a circular motion consistent with the triple meter."
           }
+        ],
+        "diagrams": [
+          {
+            "type": "compare",
+            "title": "Note values in 4/4 time",
+            "section": "detailedExplanation",
+            "columns": [
+              "Share of a whole note",
+              "Beats in 4/4"
+            ],
+            "rows": [
+              {
+                "label": "Whole note",
+                "values": [
+                  "1",
+                  "4"
+                ]
+              },
+              {
+                "label": "Half note",
+                "values": [
+                  "1/2",
+                  "2"
+                ]
+              },
+              {
+                "label": "Quarter note",
+                "values": [
+                  "1/4",
+                  "1"
+                ]
+              },
+              {
+                "label": "Eighth note",
+                "values": [
+                  "1/8",
+                  "1/2"
+                ]
+              },
+              {
+                "label": "Sixteenth note",
+                "values": [
+                  "1/16",
+                  "1/4"
+                ]
+              }
+            ]
+          }
         ]
       },
       "estimatedMinutes": 50,
@@ -212,6 +260,82 @@
           {
             "title": "Real-World Application: Identifying Keys in Pop Music",
             "content": "Imagine you are looking at a lead sheet for a pop song. The song uses the chords C, F, and G. These chords are built on the 1st, 4th, and 5th degrees of the C Major scale. Because the song centers on C and uses these specific diatonic chords, you can conclude the song is in the key of C Major. This knowledge allows a bass player to know that the 'root' notes they should focus on are C, F, and G, and a soloist to know which scale to use for improvisation."
+          }
+        ],
+        "diagrams": [
+          {
+            "type": "flow",
+            "title": "The C major scale, step by step",
+            "section": "detailedExplanation",
+            "steps": [
+              {
+                "label": "C to D",
+                "detail": "Whole step"
+              },
+              {
+                "label": "D to E",
+                "detail": "Whole step"
+              },
+              {
+                "label": "E to F",
+                "detail": "Half step"
+              },
+              {
+                "label": "F to G",
+                "detail": "Whole step"
+              },
+              {
+                "label": "G to A",
+                "detail": "Whole step"
+              },
+              {
+                "label": "A to B",
+                "detail": "Whole step"
+              },
+              {
+                "label": "B to C",
+                "detail": "Half step, back to the tonic an octave higher"
+              }
+            ]
+          },
+          {
+            "type": "compare",
+            "title": "C major and its relative minor",
+            "section": "detailedExplanation",
+            "columns": [
+              "C major",
+              "A natural minor"
+            ],
+            "rows": [
+              {
+                "label": "Notes",
+                "values": [
+                  "C D E F G A B C",
+                  "A B C D E F G A"
+                ]
+              },
+              {
+                "label": "Step pattern",
+                "values": [
+                  "W-W-H-W-W-W-H",
+                  "W-H-W-W-H-W-W"
+                ]
+              },
+              {
+                "label": "Key signature",
+                "values": [
+                  "No sharps or flats",
+                  "No sharps or flats"
+                ]
+              },
+              {
+                "label": "Tonic",
+                "values": [
+                  "C",
+                  "A"
+                ]
+              }
+            ]
           }
         ]
       },

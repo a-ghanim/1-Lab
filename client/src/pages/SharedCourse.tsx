@@ -16,6 +16,7 @@ import {
   GraduationCap,
 } from "lucide-react";
 import type { Course, Module, SharedCourse as SharedCourseType } from "@shared/schema";
+import { LessonDiagrams } from "@/components/LessonDiagram";
 
 interface SharedCourseData {
   sharedCourse: SharedCourseType;
@@ -206,6 +207,9 @@ export default function SharedCourse() {
                         {moduleContent.overview}
                       </p>
                     )}
+                    <div className="not-prose">
+                      <LessonDiagrams diagrams={moduleContent?.diagrams} section="overview" />
+                    </div>
 
                     {moduleContent?.keyPoints?.length > 0 && (
                       <div className="my-6 p-4 bg-muted/30 border-l-2 border-foreground/20 rounded">
@@ -222,12 +226,20 @@ export default function SharedCourse() {
                         </ul>
                       </div>
                     )}
+                    <div className="not-prose">
+                      <LessonDiagrams diagrams={moduleContent?.diagrams} section="keyPoints" />
+                    </div>
 
                     {moduleContent?.detailedExplanation && (
                       <p className="text-foreground/80 leading-relaxed whitespace-pre-line" data-testid="text-module-explanation">
                         {moduleContent.detailedExplanation}
                       </p>
                     )}
+                    {/* This page doesn't show worked examples, so their diagrams follow the lesson. */}
+                    <div className="not-prose">
+                      <LessonDiagrams diagrams={moduleContent?.diagrams} section="detailedExplanation" />
+                      <LessonDiagrams diagrams={moduleContent?.diagrams} section="examples" />
+                    </div>
                   </div>
 
                   <div className="flex items-center justify-between pt-6 border-t border-border">
