@@ -16,6 +16,7 @@ import {
   Layers,
   BarChart3,
   Trophy,
+  NotebookPen,
   LogIn
 } from "lucide-react";
 import {
@@ -142,6 +143,12 @@ export function Layout({ children, showNav = true, wide = false }: LayoutProps) 
                       <Link href="/achievements" className="flex items-center gap-2 w-full cursor-pointer">
                         <Trophy className="w-4 h-4" />
                         Achievements
+                      </Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem asChild>
+                      <Link href="/binder" className="flex items-center gap-2 w-full cursor-pointer">
+                        <NotebookPen className="w-4 h-4" />
+                        Field Archive
                       </Link>
                     </DropdownMenuItem>
                     <DropdownMenuItem asChild>
