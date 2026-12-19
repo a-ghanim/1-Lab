@@ -21,6 +21,7 @@ import {
   TAB_OUT,
   newId,
   sectionOfSide,
+  type LayoutSource,
   type Scrap,
 } from "./model";
 import { PAPER } from "@/components/landing/PaperObjects";
@@ -422,11 +423,11 @@ export class BinderEngine {
 
   constructor(
     private host: HTMLElement,
-    opts: { onState: (s: EngineState) => void; reduceMotion: boolean },
+    opts: { onState: (s: EngineState) => void; reduceMotion: boolean; layout?: LayoutSource },
   ) {
     this.onState = opts.onState;
     this.reduce = opts.reduceMotion;
-    this.store = new BinderStore();
+    this.store = new BinderStore(opts.layout);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));

@@ -12,6 +12,7 @@ export const CATEGORIES = [
   { id: "envelopes", label: "envelopes" },
   { id: "stickers", label: "stickers" },
   { id: "fabric", label: "fabric" },
+  { id: "notes", label: "your notes" },
 ] as const;
 
 export type Category = (typeof CATEGORIES)[number]["id"];
