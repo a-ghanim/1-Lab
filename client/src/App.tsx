@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Switch, Route, Redirect } from "wouter";
 import { Loader2 } from "lucide-react";
 import { queryClient } from "./lib/queryClient";
@@ -19,6 +20,23 @@ import Analytics from "@/pages/Analytics";
 import DailyReview from "@/pages/DailyReview";
 import Folders from "@/pages/Folders";
 import SharedCourse from "@/pages/SharedCourse";
+
+// The binder carries three.js; it loads only when visited.
+const Binder = lazy(() => import("@/pages/Binder"));
+
+function BinderRoute() {
+  return (
+    <Suspense
+      fallback={
+        <div className="dark min-h-screen flex items-center justify-center bg-background">
+          <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
+        </div>
+      }
+    >
+      <Binder />
+    </Suspense>
+  );
+}
 
 function ProtectedRoute({ component: Component }: { component: React.ComponentType }) {
   const { isAuthenticated, isLoading } = useAuth();
@@ -71,6 +89,7 @@ function Router() {
       <Route path="/daily-review" component={() => <ProtectedRoute component={DailyReview} />} />
       <Route path="/folders" component={() => <ProtectedRoute component={Folders} />} />
       <Route path="/shared/:shareCode" component={SharedCourse} />
+      <Route path="/binder" component={BinderRoute} />
       <Route component={NotFound} />
     </Switch>
   );
