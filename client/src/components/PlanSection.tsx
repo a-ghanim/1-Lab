@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Row } from "@/components/SettingsRow";
 
@@ -8,11 +9,22 @@ export interface Billing {
   configured?: boolean;
   available: boolean;
   price: { amount: number; currency: string; interval: string } | null;
-  checkout: { clientToken: string; environment: "sandbox" | "production" } | null;
-  subscription: { status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null;
+  checkout: {
+    clientToken: string;
+    environment: "sandbox" | "production";
+  } | null;
+  subscription: {
+    status: string;
+    currentPeriodEnd: string | null;
+    cancelAtPeriodEnd: boolean;
+  } | null;
 }
 
-const dateFmt = new Intl.DateTimeFormat("en", { day: "numeric", month: "long", year: "numeric" });
+const dateFmt = new Intl.DateTimeFormat("en", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
 const SUPPORT = "1lab-support@googlegroups.com";
 
 function amount(p: NonNullable<Billing["price"]>) {
@@ -41,7 +53,9 @@ export function useBilling() {
 interface PaddleJs {
   Environment: { set(env: string): void };
   Initialize(options: { token: string; eventCallback?: (event: { name?: string }) => void }): void;
-  Checkout: { open(options: { transactionId: string; settings?: { successUrl?: string } }): void };
+  Checkout: {
+    open(options: { transactionId: string; settings?: { successUrl?: string } }): void;
+  };
 }
 
 // What the open checkout reports back: that it was paid, and that it was closed.
@@ -76,7 +90,10 @@ function loadPaddle(config: NonNullable<Billing["checkout"]>) {
 
 /** Opens Paddle's checkout over this page, or sends the person to Paddle's billing page. */
 export async function openBilling(kind: "checkout" | "portal", config?: Billing["checkout"]) {
-  const res = await fetch(`/api/billing/${kind}`, { method: "POST", credentials: "include" });
+  const res = await fetch(`/api/billing/${kind}`, {
+    method: "POST",
+    credentials: "include",
+  });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || "Couldn't open billing. Try again.");
   if (kind === "portal") {
@@ -87,7 +104,9 @@ export async function openBilling(kind: "checkout" | "portal", config?: Billing[
   const Paddle = await loadPaddle(config);
   Paddle.Checkout.open({
     transactionId: body.transactionId,
-    settings: { successUrl: `${window.location.origin}/settings?billing=success` },
+    settings: {
+      successUrl: `${window.location.origin}/settings?billing=success`,
+    },
   });
 }
 
@@ -147,10 +166,17 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
   const announced = useRef(false);
   useEffect(() => {
     if (announced.current || !returned || !billing || !noticeRef.current) return;
-    announced.current = true;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    noticeRef.current.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
-    noticeRef.current.focus({ preventScroll: true });
+    const el = noticeRef.current;
+    // After layout settles: the rest of Settings is still rendering in the same tick. Focus first, then jump
+    // (no smooth scroll: a page that has just loaded has nothing to animate from, and focus would cancel it).
+    const t = setTimeout(() => {
+      announced.current = true;
+      el.focus({ preventScroll: true });
+      // Leave room for the sticky header and the group's heading above the notice.
+      const top = el.getBoundingClientRect().top + window.scrollY - 120;
+      window.scrollTo({ top: Math.max(0, top), behavior: "instant" });
+    }, 100);
+    return () => clearTimeout(t);
   }, [returned, billing]);
 
   const restoreFocus = () => requestAnimationFrame(() => actionRef.current?.focus());
@@ -207,7 +233,11 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
       ref={noticeRef}
       role="status"
       tabIndex={-1}
-      className={notice ? `mt-4 border px-4 py-3 text-sm outline-none ${strong ? "border-foreground" : "border-border"}` : "sr-only"}
+      className={
+        notice
+          ? `mt-4 border px-4 py-3 text-sm outline-none ${strong ? "border-foreground" : "border-border"}`
+          : "sr-only"
+      }
     >
       {notice}
     </p>
@@ -216,15 +246,23 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
   let body: ReactNode;
   if (isLoading) {
     body = (
-      <div className="py-4" role="status" aria-label="Loading plan">
-        <div className="h-4 w-12 animate-pulse bg-muted" />
-        <div className="mt-2 h-4 w-48 animate-pulse bg-muted" />
-        <div className="mt-2 h-4 w-72 max-w-full animate-pulse bg-muted" />
+      <div className="min-h-36 py-4" role="status" aria-label="Loading plan">
+        <div className="h-4 w-12 animate-pulse-soft bg-muted" />
+        <div className="mt-2 h-4 w-48 animate-pulse-soft bg-muted" />
+        <div className="mt-3 h-4 w-80 max-w-full animate-pulse-soft bg-muted" />
+        <div className="mt-2 h-4 w-64 max-w-full animate-pulse-soft bg-muted" />
       </div>
     );
   } else if (isError || !billing) {
     body = (
-      <Row label="Plan" detail={<span role="alert" className="text-destructive">Couldn't load your plan.</span>}>
+      <Row
+        label="Plan"
+        detail={
+          <span role="alert" className="text-destructive">
+            Couldn't load your plan.
+          </span>
+        }
+      >
         <Button variant="outline" onClick={() => refetch()} disabled={isFetching}>
           {isFetching ? "Trying…" : "Try again"}
         </Button>
@@ -241,8 +279,8 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
     let action: ReactNode = null;
 
     if (waiting) {
-      label = "Pro";
-      detail = confirming ? "Turning on. This takes a few seconds after payment." : "Not on yet. Check again in a minute.";
+      label = confirming ? "Pro · Turning on" : "Pro · Not on yet";
+      detail = "You're on Free until it turns on.";
       if (!confirming) {
         action = (
           <Button ref={actionRef} variant="outline" onClick={checkAgain} disabled={isFetching}>
@@ -255,7 +293,8 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
       detail = (
         <span className="text-destructive">
           Your last payment didn't go through. Paddle will retry it for a short time; update your payment method to keep
-          Pro.{sub.cancelAtPeriodEnd && periodEnd ? ` Pro ends on ${periodEnd} either way.` : ""}
+          Pro.
+          {sub.cancelAtPeriodEnd && periodEnd ? ` Pro ends on ${periodEnd} either way.` : ""}
         </span>
       );
       action = (
@@ -267,9 +306,22 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
       const ending = !!sub?.cancelAtPeriodEnd;
       detail = (
         <>
-          {ending
-            ? `Pro stays on until ${periodEnd ?? "the end of this period"}. You won't be charged again.`
-            : `Up to 50 courses a day.${periodEnd ? ` Renews on ${periodEnd}${priceWithTax ? ` at ${priceWithTax}` : ""}.` : ""}`}
+          {ending ? (
+            `Pro stays on until ${periodEnd ?? "the end of this period"}. You won't be charged again.`
+          ) : periodEnd ? (
+            <>
+              Renews on {periodEnd}
+              {priceWithTax && (
+                <>
+                  {" "}
+                  at <span className="whitespace-nowrap">{priceWithTax}</span>
+                </>
+              )}
+              .<span className="block">Up to 50 courses a day.</span>
+            </>
+          ) : (
+            "Up to 50 courses a day."
+          )}
           <span className="mt-1 block">
             {ending
               ? `Invoices are in Manage billing, ${onPaddle}.`
@@ -286,17 +338,23 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
       detail = (
         <>
           Up to 15 courses a day.
-          <span id={pitchId} className="mt-2 block">
-            Pro writes up to 50 courses a day and keeps working when the shared limit for everyone is full.{" "}
-            {formatPrice(billing.price)} plus any tax. Cancel any time; full refund within 14 days. Paddle takes the
-            payment.{" "}
-            <a href="/pricing" className={link}>
-              Pricing
-            </a>
-            {" · "}
-            <a href="/refunds" className={link}>
-              Refunds
-            </a>
+          <span id={pitchId} className="block">
+            <span className="mt-2 block">
+              Pro writes up to 50 courses a day and keeps working when the shared limit for everyone is full.
+            </span>
+            <span className="mt-2 block">
+              {formatPrice(billing.price)} plus any tax. Cancel any time; full refund within 14 days. Paddle takes the
+              payment.{" "}
+              <span className="whitespace-nowrap">
+                <Link href="/pricing" className={link}>
+                  Pricing
+                </Link>
+                {" · "}
+                <Link href="/refunds" className={link}>
+                  Refunds
+                </Link>
+              </span>
+            </span>
           </span>
         </>
       );
