@@ -386,9 +386,19 @@ export default function Binder() {
           <p className="hidden sm:block absolute left-1/2 -translate-x-1/2 text-xs text-muted-foreground" aria-live="polite">
             {failed ? "This browser could not start WebGL, so the binder cannot be shown." : hintFor(state)}
           </p>
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {state && !state.closed ? `section ${String(state.section + 1).padStart(2, "0")}` : ""}
-          </span>
+          <div className="flex items-center gap-4 text-xs text-muted-foreground">
+            <span className="tabular-nums">
+              {state && !state.closed ? `section ${String(state.section + 1).padStart(2, "0")}` : ""}
+            </span>
+            <a
+              href="https://www.instagram.com/imtsh.search/"
+              target="_blank"
+              rel="noreferrer"
+              className={`pointer-events-auto underline underline-offset-2 hover:text-foreground ${FOCUS}`}
+            >
+              after imtsh.search
+            </a>
+          </div>
         </header>
         <p className="sm:hidden text-center text-xs text-muted-foreground px-4 -mt-3 pb-2">{failed ? "This browser could not start WebGL." : hintFor(state)}</p>
         {notice && (
