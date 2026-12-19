@@ -1,26 +1,31 @@
 {
-	"$schema": "./node_modules/wrangler/config-schema.json",
-	// The Worker in front of the app: it starts the app's container and passes requests to it.
-	"name": "one-breath-lab",
-	"main": "worker/index.ts",
-	"compatibility_date": "2026-12-17",
-	"observability": { "enabled": true },
-	// Lets each container know which deploy started it, so a new deploy replaces it.
-	"version_metadata": { "binding": "VERSION" },
-	"containers": [
-		{
-			"class_name": "App",
-			"scheduling_policy": "durable_object",
-			"images": {
-				// The repo's Dockerfile: npm run build, then node dist/index.cjs on port 5000.
-				"base": { "dockerfile": "./Dockerfile" }
-			}
-		}
-	],
-	"durable_objects": {
-		"bindings": [{ "name": "APP", "class_name": "App" }]
-	},
-	"exports": {
-		"App": { "type": "durable-object", "storage": "sqlite" }
-	}
+  // The backend: one Durable Object holding the Express app and its SQLite database.
+  // It has no address of its own. The Pages project in pages/ serves the client and
+  // forwards /api to it.
+  "name": "1-lab-api",
+  "main": "server/worker.ts",
+  "account_id": "4dc5a165a1b4a545c3c4dc78b682adbb",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "SERVER", "class_name": "Server" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Server"] }],
+  // Requests per visitor per minute, checked before the app is reached.
+  "ratelimits": [{ "name": "FLOOD", "namespace_id": "1101", "simple": { "limit": 300, "period": 60 } }],
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
+  "observability": { "enabled": true },
+  // Where Google sends people back after signing in. Register <APP_ORIGIN>/api/callback with the
+  // Google OAuth client; change both together when the app moves to its own domain.
+  "vars": {
+    "APP_ORIGIN": "https://1-lab.pages.dev",
+    // Paddle. These are public: the price id and the client token are meant for the browser.
+    // PADDLE_API_KEY is the one secret (wrangler secret put).
+    // Switch all three to the live account's values to take real payments.
+    "PADDLE_ENV": "sandbox",
+    "PADDLE_PRICE_ID": "pri_01ma4de66pwsc51axmd849yecz",
+    "PADDLE_CLIENT_TOKEN": "test_fce07eb4aea35980b0ef9b02c0d",
+    // The webhook destination; the server reads its signing secret from Paddle with the API key.
+    "PADDLE_NOTIFICATION_SETTING_ID": "ntfset_01ma4dg5yefq5bsjjdasyr3k9k"
+  }
 }

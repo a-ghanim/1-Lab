@@ -91,6 +91,7 @@ export function LearningGoalWidget() {
               size="icon"
               className="h-7 w-7"
               onClick={handleEditOpen}
+              aria-label="Edit weekly goals"
               data-testid="button-edit-goals"
             >
               <Edit2 className="w-3.5 h-3.5" strokeWidth={1.5} />

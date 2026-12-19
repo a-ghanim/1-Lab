@@ -1,133 +1,73 @@
-# One Breath Lab
+# 1Lab
 
-AI-powered learning platform that turns any topic into a structured course with chat, quizzes, and progress tracking.
+Type any topic and 1Lab writes you a course on it: an outline, then every module at once, each with a lesson, worked examples, a quiz and further reading.
 
-<!-- Add a screenshot or demo link here -->
+**[Open the live demo](https://1-lab.pages.dev)**. There is no sign-up. You get a private guest workspace with a finished music theory course in it, and you can write courses of your own.
 
-## Tech Stack
+![A 1Lab lesson, with the module list on the left and sources on the right](docs/lesson.jpg)
 
-- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, Wouter, TanStack Query
-- **Backend:** Node.js, Express, TypeScript
-- **Database:** PostgreSQL, Drizzle ORM
-- **Auth:** OIDC via openid-client + Passport
-- **AI:** Anthropic Claude API
+## What it does
 
-## Features
+- Writes the outline first, then all the modules in parallel, and shows each lesson as it is being written. A course takes one to two minutes.
+- Keeps only further reading that opens. Models invent links, so each suggestion is fetched and its title compared before it is shown. Wikipedia fills any gaps.
+- Answers questions from sources you add, as text or links.
+- Makes flashcards from a lesson and schedules reviews with SM-2 spaced repetition.
+- Tracks progress, notes, bookmarks, folders, streaks and weekly goals, with public share links and completion certificates.
+- Field Archive (`/binder`): a WebGL ring binder of scrapbook pages, with page turning, a scrap tray, your own photos, and orbit and fan views.
 
-- AI-generated curriculum and module content from any topic prompt
-- Source-grounded notebook chat (add text or URLs as context)
-- Module quizzes, resources, and detailed progress tracking
-- Spaced-repetition flashcards with SM-2 algorithm
-- Focus timer, streaks, achievements, and weekly learning goals
-- Course sharing via public links and completion certificates
-- Folders, bookmarks, and notes for organization
-- Light/dark theme
-- Field Archive (`/binder`): a WebGL ring binder of scrapbook pages, with page turning, a scrap tray, your own photos, orbit and fan views
+## How it works
 
-## Getting Started
+| Part | Built with |
+|---|---|
+| Client | React 19, Vite, Tailwind CSS 4, wouter, TanStack Query |
+| Server | Express, inside one Cloudflare Durable Object |
+| Database | The Durable Object's own SQLite, through Drizzle |
+| AI | Claude Haiku 5.5 writes; Claude Sonnet 5.5 fact-checks each lesson before it is saved |
 
-### 1. Clone and install
+The browser talks to a Cloudflare Pages project that serves the client and forwards `/api` to the backend. The backend has no public address of its own.
+
+### Limits on the public demo
+
+The demo has no sign-up, so it protects itself:
+
+- 300 requests a minute per visitor, checked before the app is reached.
+- Daily caps per visitor, and for the demo as a whole, on courses, AI answers, saved changes and new guest workspaces. The numbers are in [`server/limits.ts`](server/limits.ts).
+- The sample course, its quizzes and its flashcards need no AI, so they work after a cap is reached.
+- Every record is checked against its owner. Guest workspaces are deleted after 30 days.
+
+## Run it
+
+You need Node 22 or later and a [Claude API key](https://platform.claude.com).
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/a-ghanim/1-Lab.git
 cd 1-Lab
 npm install
-```
-
-### 2. Configure environment
-
-```bash
-cp .env.example .env
-```
-
-Fill in your `.env` values (see table below).
-
-### 3. Set up the database
-
-```bash
-npm run db:push
-```
-
-### 4. Start development server
-
-```bash
+cp .dev.vars.example .dev.vars   # then set SESSION_SECRET and AI_API_KEY
 npm run dev
 ```
 
-The app runs on [http://localhost:5000](http://localhost:5000).
+The app opens at [localhost:5000](http://localhost:5000). To use real sign-in through OpenID Connect, see [`.dev.vars.example`](.dev.vars.example).
 
-### 5. Type-check and build
+`npm run check` type-checks the client and server. After a change to `shared/schema.ts`, `npm run db:generate` writes the migration, which runs by itself on the next start.
 
-```bash
-npm run check
-npm run build
-npm run start
-```
+## Deploy your own
 
-## Environment Variables
-
-| Variable | Required | Description |
-|---|---|---|
-| `NODE_ENV` | No | `development` or `production` |
-| `PORT` | No | Server port (default `5000`) |
-| `APP_ORIGIN` | Recommended | Public origin for auth callbacks/redirects |
-| `DATABASE_URL` | Yes | PostgreSQL connection string |
-| `SESSION_SECRET` | Yes | Secret for signing session cookies |
-| `OIDC_ISSUER_URL` | Yes | OIDC issuer discovery URL |
-| `OIDC_CLIENT_ID` | Yes | OIDC client ID |
-| `ANTHROPIC_API_KEY` | Optional | API key for AI features (app boots without it) |
-
-## Project Structure
-
-```
-client/           # React frontend (Vite)
-  src/
-    components/   # UI and feature components
-    pages/        # Route pages
-    hooks/        # Custom React hooks
-    lib/          # Utilities and API client
-server/           # Express API server
-  auth/           # OIDC authentication
-shared/           # Database schema and shared types
-script/           # Build scripts
-```
-
-## Docker
+Set your own `account_id` in `wrangler.jsonc`, then:
 
 ```bash
-docker compose up --build
+npx wrangler pages project create 1-lab --production-branch main
+npx wrangler secret put SESSION_SECRET
+npx wrangler secret put AI_API_KEY
+npm run deploy
 ```
 
-Starts the app and a local PostgreSQL instance.
+### Continuous deployment
 
-## Deployment
+`.github/workflows/deploy.yml` runs `npm run check` and `npm run build` on every pull request. On every push to `main` it then runs `npm run deploy`, which ships the API Worker and the Pages site.
 
-1Lab runs on Cloudflare: a Worker (`worker/index.ts`) starts the app's container, built from the `Dockerfile`, and passes requests to it. `wrangler.jsonc` holds the setup.
-
-`.github/workflows/deploy.yml` runs it:
-
-- **Every pull request:** type-check the app and the Worker, then build.
-- **Every push to `main` (each merge):** the same checks, then `drizzle-kit push` applies schema changes, then `wrangler deploy` ships the Worker, the new image and the secrets. Running containers switch to the new build on their next request.
-
-A schema change that would drop or rename data stops the deploy, because it needs a prompt. Run `npm run db:push` yourself for those, then re-run the workflow.
-
-### One-time setup
-
-In GitHub, under **Settings → Environments → production**, add:
-
-| Name | Kind | Value |
-|---|---|---|
-| `CLOUDFLARE_API_TOKEN` | Secret | Cloudflare API token from the "Edit Cloudflare Workers" template |
-| `CLOUDFLARE_ACCOUNT_ID` | Secret | The Cloudflare account to deploy to |
-| `DATABASE_URL` | Secret | Production Postgres connection string |
-| `SESSION_SECRET` | Secret | Long random string |
-| `OIDC_ISSUER_URL` | Secret | OIDC issuer discovery URL |
-| `OIDC_CLIENT_ID` | Secret | OIDC client ID |
-| `ANTHROPIC_API_KEY` | Secret | Optional: turns on the AI features |
-| `APP_ORIGIN` | Variable | Public origin, e.g. `https://1lab.example.com` |
-
-The first deploy creates the `one-breath-lab` Worker at `one-breath-lab.<your-subdomain>.workers.dev`. Add a custom domain to it in the Cloudflare dashboard, and set `APP_ORIGIN` to match.
+It needs one repository secret, `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with **Workers Scripts: Edit** and **Cloudflare Pages: Edit** on the account in `wrangler.jsonc`. The app's own secrets stay in Cloudflare, set with `wrangler secret put`.
 
 ## License
 
-MIT (see [LICENSE](./LICENSE)).
+MIT. See [LICENSE](LICENSE).

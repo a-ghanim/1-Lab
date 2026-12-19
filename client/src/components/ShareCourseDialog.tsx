@@ -42,25 +42,29 @@ export function ShareCourseDialog({ courseId, courseTitle }: ShareCourseDialogPr
         method: "POST",
         credentials: "include",
       });
-      if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.error || "Failed to generate share link");
-      }
+      if (!res.ok) throw new Error("Couldn't create the link. Try again.");
       return res.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/courses", courseId, "share"] });
-      toast({
-        title: "Share link created",
-        description: "Your course share link is ready to share!",
-      });
+    onSuccess: (share) => {
+      queryClient.setQueryData(["/api/courses", courseId, "share"], share);
     },
     onError: (error: Error) => {
-      toast({
-        title: "Error",
-        description: error.message,
-        variant: "destructive",
-      });
+      toast({ title: error.message, variant: "destructive" });
+    },
+  });
+
+  const stopSharing = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/courses/${courseId}/share`, { method: "DELETE", credentials: "include" });
+      if (!res.ok) throw new Error("Couldn't stop sharing. Try again.");
+    },
+    onSuccess: () => {
+      queryClient.setQueryData(["/api/courses", courseId, "share"], null);
+      generateShareLink.reset();
+      toast({ title: "Sharing stopped. The link no longer works." });
+    },
+    onError: (error: Error) => {
+      toast({ title: error.message, variant: "destructive" });
     },
   });
 
@@ -73,17 +77,10 @@ export function ShareCourseDialog({ courseId, courseTitle }: ShareCourseDialogPr
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
-      toast({
-        title: "Copied!",
-        description: "Share link copied to clipboard",
-      });
+      toast({ title: "Link copied" });
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      toast({
-        title: "Error",
-        description: "Failed to copy link",
-        variant: "destructive",
-      });
+      toast({ title: "Couldn't copy. Select the link and copy it yourself.", variant: "destructive" });
     }
   };
 
@@ -91,9 +88,9 @@ export function ShareCourseDialog({ courseId, courseTitle }: ShareCourseDialogPr
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button
-          variant="outline"
+          variant="ghost"
           size="sm"
-          className="gap-2"
+          className="h-8 gap-1.5 px-2 text-muted-foreground hover:text-foreground"
           data-testid="button-share-course"
         >
           <Share2 className="w-4 h-4" strokeWidth={1.5} />
@@ -104,10 +101,10 @@ export function ShareCourseDialog({ courseId, courseTitle }: ShareCourseDialogPr
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Link2 className="w-5 h-5" strokeWidth={1.5} />
-            Share Course
+            Share this course
           </DialogTitle>
           <DialogDescription>
-            {courseTitle ? `Share "${courseTitle}" with others` : "Share this course with others"}
+            Anyone with the link can read {courseTitle ? `“${courseTitle}”` : "this course"}. They can't change it or see your progress.
           </DialogDescription>
         </DialogHeader>
 
@@ -123,12 +120,15 @@ export function ShareCourseDialog({ courseId, courseTitle }: ShareCourseDialogPr
                   readOnly
                   value={shareUrl}
                   className="font-mono text-sm"
+                  aria-label="Share link"
+                  onFocus={(e) => e.currentTarget.select()}
                   data-testid="input-share-url"
                 />
                 <Button
                   size="icon"
                   variant="outline"
                   onClick={copyToClipboard}
+                  aria-label={copied ? "Link copied" : "Copy link"}
                   data-testid="button-copy-share-link"
                 >
                   {copied ? (
@@ -138,15 +138,19 @@ export function ShareCourseDialog({ courseId, courseTitle }: ShareCourseDialogPr
                   )}
                 </Button>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Anyone with this link can view the course content (read-only).
-              </p>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-ml-2 px-2 text-muted-foreground hover:text-foreground"
+                onClick={() => stopSharing.mutate()}
+                disabled={stopSharing.isPending}
+              >
+                {stopSharing.isPending ? "Stopping…" : "Stop sharing"}
+              </Button>
             </div>
           ) : (
             <div className="space-y-4">
-              <p className="text-sm text-muted-foreground">
-                Generate a shareable link to let others view this course. They won't be able to edit or track progress.
-              </p>
+
               <Button
                 onClick={() => generateShareLink.mutate()}
                 disabled={generateShareLink.isPending}
@@ -156,12 +160,12 @@ export function ShareCourseDialog({ courseId, courseTitle }: ShareCourseDialogPr
                 {generateShareLink.isPending ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    Generating...
+                    Creating…
                   </>
                 ) : (
                   <>
                     <Share2 className="w-4 h-4" />
-                    Generate Share Link
+                    Create link
                   </>
                 )}
               </Button>

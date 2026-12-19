@@ -23,8 +23,7 @@ export default defineConfig({
     emptyOutDir: true,
   },
   server: {
-    host: "0.0.0.0",
-    allowedHosts: true,
+    proxy: { "/api": "http://localhost:8787" },
     fs: {
       strict: true,
       deny: ["**/.*"],

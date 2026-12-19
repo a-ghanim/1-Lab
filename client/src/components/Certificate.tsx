@@ -167,9 +167,9 @@ export function Certificate({ courseId, courseTitle, isComplete }: CertificatePr
                 <div className="w-24 h-0.5 bg-gradient-to-r from-transparent via-zinc-900 to-transparent" />
               </div>
 
-              <h1 className="text-4xl font-bold text-zinc-900 my-4 font-serif">
+              <h2 className="text-4xl font-bold text-zinc-900 my-4 font-serif">
                 Certificate of Achievement
-              </h1>
+              </h2>
 
               <p className="text-lg text-zinc-600 mb-6">This is to certify that</p>
 

@@ -1,127 +1,15 @@
-import type { Express, Request, Response } from "express";
-import { createServer, type Server } from "http";
-import { storage } from "./storage";
-import Anthropic from "@anthropic-ai/sdk";
+import type { Express, NextFunction, Request, Response } from "express";
+import { eq } from "drizzle-orm";
+import { courses, modules } from "@shared/schema";
+import { aiConfigured, generateJson, generateText } from "./ai";
 import { isAuthenticated } from "./auth";
 import { db } from "./db";
-import { courses, modules } from "@shared/schema";
-import { sql } from "drizzle-orm";
-
-const CLAUDE_MODEL = "claude-sonnet-5-5";
-
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-});
-
-// Thinking is off (between_tools) for speed: these are single-shot writing tasks.
-// Effort trades length/thoroughness for latency per call site.
-async function generateWithClaude(
-  systemPrompt: string,
-  userPrompt: string,
-  effort: "low" | "medium" | "high" = "medium",
-  onText?: (snapshot: string) => void,
-): Promise<string> {
-  const stream = anthropic.beta.messages.stream({
-      model: CLAUDE_MODEL,
-      max_tokens: 16000,
-      thinking: { type: "between_tools" },
-      output_config: { effort },
-      // On a safety decline, the API re-runs the request on a fallback model
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      system: systemPrompt,
-      messages: [{ role: "user", content: userPrompt }],
-    });
-  if (onText) stream.on("text", (_delta, snapshot) => onText(snapshot));
-  const message = await stream.finalMessage();
-
-  if (message.stop_reason === "refusal") {
-    throw new Error("The AI declined to generate this content");
-  }
-  const text = message.content
-    .map((block) => (block.type === "text" ? block.text : ""))
-    .join("");
-  if (!text.trim()) {
-    throw new Error("The AI returned an empty response");
-  }
-  return text;
-}
-
-// Parses a JSON object/array out of a model reply, tolerating code fences or stray prose.
-function parseJsonReply<T = any>(text: string): T {
-  const cleaned = text.replace(/```json\s*/gi, "").replace(/```\s*/g, "").trim();
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    const start = cleaned.search(/[{[]/);
-    const end = Math.max(cleaned.lastIndexOf("}"), cleaned.lastIndexOf("]"));
-    if (start === -1 || end <= start) throw new Error("AI response was not valid JSON");
-    return JSON.parse(cleaned.slice(start, end + 1));
-  }
-}
-
-async function searchVerifiedResources(topic: string, moduleTitle: string): Promise<any[]> {
-  if (!process.env.ANTHROPIC_API_KEY) return [];
-  
-  try {
-    const text = await generateWithClaude(
-      "You are a research librarian. Return ONLY valid JSON, no markdown.",
-      `Find 3 REAL educational resources for learning about "${moduleTitle}" in the context of "${topic}".
-
-IMPORTANT: Only recommend resources that ACTUALLY EXIST with REAL URLs:
-- MIT OpenCourseWare courses (ocw.mit.edu)
-- Khan Academy videos (khanacademy.org)
-- Coursera/edX courses
-- YouTube educational channels (3Blue1Brown, Veritasium, etc.)
-- Wikipedia articles
-- Academic papers on arXiv
-
-Return ONLY valid JSON array:
-[
-  { "type": "course|video|article|paper", "title": "Exact real title", "author": "Real author/creator", "url": "Real working URL", "summary": "Brief summary" }
-]
-
-If you're not certain a resource exists, DO NOT include it.`,
-      "low"
-    );
-
-    const resources = parseJsonReply(text);
-    return Array.isArray(resources) ? resources : [];
-  } catch (e) {
-    console.error('Resource search error:', e);
-    return [];
-  }
-}
-
-const CURRICULUM_PROMPT = `You are an expert curriculum designer and educator. Generate a complete course curriculum based on the user's topic.
-
-Output Format: Valid JSON only, no markdown code blocks.
-{
-  "title": "Course title (concise, engaging)",
-  "description": "2-3 sentence course description",
-  "estimatedHours": number (total hours to complete),
-  "modules": [
-    {
-      "title": "Module title",
-      "description": "Brief module description",
-      "order": 1,
-      "estimatedMinutes": 30,
-      "content": { "overview": "Module overview text" },
-      "quizzes": [
-        { "question": "...", "options": ["Option A text", "Option B text", "Option C text", "Option D text"], "correctAnswer": "Option A text (MUST be the EXACT full text of correct option, NOT a letter)", "explanation": "Why this answer is correct" }
-      ],
-      "resources": [
-        { "type": "article|paper|video|book", "title": "Resource title", "author": "Author name", "url": "URL if available", "summary": "Brief summary" }
-      ]
-    }
-  ]
-}
-
-Rules:
-1. Create 4-6 modules with progressive difficulty
-2. Each module should have 2-3 quizzes and 3-4 resources
-3. Resources should be real, educational content when possible
-4. Content should be comprehensive and educational like a textbook`;
+import { findResources } from "./furtherReading";
+import { LimitReached, spend } from "./limits";
+import { owns, ownsBodyRecords } from "./ownership";
+import { parseInteractives } from "@shared/interactives";
+import { CHECK_RULE, finishSketch, startSketch, WRITER_RULE } from "./interactives";
+import { storage } from "./storage";
 
 const COURSE_OUTLINE_PROMPT = `You are an expert curriculum designer. Generate a course OUTLINE only (no content yet).
 
@@ -153,30 +41,110 @@ Output Format: Valid JSON only, no markdown code blocks.
       { "title": "Example 1 title", "content": "Detailed worked example with step-by-step explanation" },
       { "title": "Example 2 title", "content": "Another practical example showing application" },
       { "title": "Example 3 title", "content": "Real-world case study or application" }
-    ]
+    ],
+    "interactives": []
   },
   "estimatedMinutes": 45,
   "quizzes": [
-    { "question": "Thoughtful question testing understanding", "options": ["Option A", "Option B", "Option C", "Option D"], "correctAnswer": "Option A (MUST be EXACT full text)", "explanation": "Detailed explanation of why this is correct and why others are wrong" },
-    { "question": "Second question on different aspect", "options": ["Option A", "Option B", "Option C", "Option D"], "correctAnswer": "Option B (MUST be EXACT full text)", "explanation": "Educational explanation" },
-    { "question": "Third application question", "options": ["Option A", "Option B", "Option C", "Option D"], "correctAnswer": "Option C (MUST be EXACT full text)", "explanation": "Comprehensive explanation" }
+    { "question": "Thoughtful question testing understanding", "options": ["Full text", "Full text", "Full text", "Full text"], "explanation": "Why the right option is right and the others are not", "correctAnswer": "EXACT full text of the right option" },
+    { "question": "Second question on a different aspect", "options": ["...", "...", "...", "..."], "explanation": "...", "correctAnswer": "..." },
+    { "question": "Third, an application question", "options": ["...", "...", "...", "..."], "explanation": "...", "correctAnswer": "..." }
   ],
   "resources": []
 }
 
 Rules:
-1. Create 2-3 quizzes that test understanding
-2. Include REAL educational resources with working URLs when possible
+1. Create 2-3 quizzes that test understanding. Work each question out before writing it: exactly one option is right, and explanation and correctAnswer agree. Every wrong option must be a mistake a real learner of this topic could make: same subject, same period, same kind of answer as the right one, and similar in length. No joke, absurd or off-topic options, and none that can be ruled out without knowing the material
+2. Leave "resources" as an empty array
 3. Content should be comprehensive like a university textbook
-4. Include practical examples and real-world applications`;
+4. Include practical examples and real-world applications
+${WRITER_RULE}`;
+
+const FACT_CHECK_PROMPT = `You are a meticulous fact-checker for course material. You receive one module of a course as JSON. Check every factual claim: names, dates, places, numbers, attributions, quotations, definitions, formulas and causal claims. In each quiz, check that the correct answer really is correct, that every other option really is wrong, and that the explanation is accurate.
+
+${CHECK_RULE}
+
+Only report errors you are confident about. Do not report style, emphasis, omissions or matters of interpretation.
+
+Return ONLY this JSON, no markdown:
+{ "fixes": [{ "find": "exact wrong text, copied character for character from the module", "replace": "corrected text" }], "dropQuizzes": [], "dropInteractives": [] }
+
+Each "find" must be a phrase of several words that appears only once in the module (a quiz option and its correctAnswer count as one place), never a bare name or date. A fix is skipped if its text appears anywhere else. Put in "dropQuizzes" the 0-based index of any quiz that cannot be fixed with a small edit. If everything is correct, return { "fixes": [], "dropQuizzes": [], "dropInteractives": [] }.`;
+
+/** Every string inside a JSON value. */
+function stringsIn(value: any): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(stringsIn);
+  if (value && typeof value === "object") return Object.values(value).flatMap(stringsIn);
+  return [];
+}
+
+/** Replaces text in every string inside a JSON value. */
+function replaceEverywhere(value: any, find: string, replace: string): any {
+  if (typeof value === "string") return value.split(find).join(replace);
+  if (Array.isArray(value)) return value.map((item) => replaceEverywhere(item, find, replace));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, replaceEverywhere(item, find, replace)]));
+  }
+  return value;
+}
+
+// Haiku writes the module; Sonnet checks its facts before anyone sees the saved version.
+async function factCheck(courseTitle: string, moduleTitle: string, written: any) {
+  const module = { content: written.content, quizzes: written.quizzes };
+  const report = await generateJson({
+    system: FACT_CHECK_PROMPT,
+    prompt: `Course: "${courseTitle}"\nModule: "${moduleTitle}"\n\n${JSON.stringify(module)}`,
+    tier: "check",
+    maxTokens: 4000,
+  });
+
+  let checked: any = module;
+  const fixes = Array.isArray(report?.fixes) ? report.fixes : [];
+  let applied = 0;
+  // Corrections that could not be applied. An interactive one of them may be about is not kept.
+  const unplaced: string[] = [];
+  for (const fix of fixes) {
+    if (typeof fix?.find !== "string" || typeof fix?.replace !== "string" || !fix.find.trim()) continue;
+    // A quiz's correctAnswer repeats one of its options, so it is not counted as a second place.
+    // Interactives repeat the lesson's words, so they are counted apart: a phrase found once in the
+    // text is corrected there and in any interactive that repeats it.
+    const { interactives, ...text } = checked.content ?? {};
+    const count = (value: any) => stringsIn(value).reduce((n, s) => n + s.split(fix.find).length - 1, 0);
+    const inText = count({ content: text, quizzes: (checked.quizzes ?? []).map(({ correctAnswer, ...quiz }: any) => quiz) });
+    const places = inText || count(interactives);
+    if (places !== 1) {
+      console.warn(`fact-check skipped a fix found in ${places} places:`, JSON.stringify(fix));
+      unplaced.push(fix.find);
+      continue;
+    }
+    checked = replaceEverywhere(checked, fix.find, fix.replace);
+    applied++;
+  }
+  const drop = new Set(Array.isArray(report?.dropQuizzes) ? report.dropQuizzes : []);
+  if (Array.isArray(checked.quizzes)) checked.quizzes = checked.quizzes.filter((_: any, i: number) => !drop.has(i));
+  const dropInteractives = new Set(Array.isArray(report?.dropInteractives) ? report.dropInteractives : []);
+  // A correction found nowhere in the text (a widget's number, say) could be about any interactive,
+  // so then none is kept; one found in an interactive's settings takes that one with it.
+  const whole = JSON.stringify(checked);
+  const doubtful = (d: any) =>
+    unplaced.some((find) => !whole.includes(find) || JSON.stringify(d).includes(find) || stringsIn(d).some((s) => s.includes(find)));
+  const kept = parseInteractives(
+    (checked.content?.interactives ?? []).filter((d: any, i: number) => !dropInteractives.has(i) && !doubtful(d)),
+    { withCode: false },
+  );
+  console.log(
+    `fact-check "${moduleTitle}": ${applied} of ${fixes.length} fixes applied, ${drop.size} quizzes and ${dropInteractives.size} interactives dropped`,
+    JSON.stringify(fixes),
+  );
+  return { ...written, content: { ...checked.content, interactives: kept }, quizzes: checked.quizzes };
+}
 
 type GenerationEvent = (type: string, data: Record<string, unknown>) => void;
 
-// Writes one module's content, quizzes and resources. The content and the resource
-// lookup are independent calls, so they run concurrently.
-// Typical length of a full module reply (lesson JSON plus quizzes), measured from generated courses.
+// Typical length of a full module reply (lesson JSON plus quizzes).
 // Used to turn streamed characters into a progress fraction.
-const EXPECTED_MODULE_CHARS = 19000;
+const EXPECTED_MODULE_CHARS = 9500;
 
 // Pulls the lesson overview out of a reply that is still streaming, so the page can show it as it's written.
 function partialOverview(snapshot: string): string {
@@ -214,6 +182,19 @@ function moduleProgressWriter(moduleId: string) {
   };
 }
 
+// A model that notices its mistake halfway says so in the explanation but leaves the wrong
+// answer in place, so a question that argues with itself is dropped.
+function usableQuiz(quiz: any): boolean {
+  const secondThoughts = /\bwait\b[,.]|let('s| me) (re-?\w+|correct|check)|self-correction/i;
+  return (
+    Array.isArray(quiz.options) &&
+    quiz.options.includes(quiz.correctAnswer) &&
+    !secondThoughts.test(quiz.explanation ?? "")
+  );
+}
+
+// Writes one module's content, quizzes and resources. The content and the resource
+// lookup are independent calls, so they run concurrently.
 async function buildModule(
   courseId: string,
   courseTitle: string,
@@ -221,41 +202,49 @@ async function buildModule(
   moduleNumber?: number,
 ) {
   const progress = moduleProgressWriter(module.id);
-  let contentText: string;
-  let verifiedResources: any[];
+  let content: any;
+  let furtherReading: any[];
   try {
-    [contentText, verifiedResources] = await Promise.all([
-    generateWithClaude(
-      MODULE_CONTENT_PROMPT,
-      `Generate complete content for this module:
+    [content, furtherReading] = await Promise.all([
+      generateJson({
+        system: MODULE_CONTENT_PROMPT,
+        prompt: `Generate complete content for this module:
 Course: "${courseTitle}"
 Module${moduleNumber ? ` ${moduleNumber}` : ""}: "${module.title}"
 Description: "${module.description ?? ""}"
 
 Return ONLY valid JSON.`,
-      "medium",
-      progress.onText,
-    ),
-    searchVerifiedResources(courseTitle, module.title),
-  ]);
+        tier: "write",
+        onText: progress.onText,
+      }),
+      findResources(courseTitle, module.title),
+    ]);
   } finally {
     await progress.close();
   }
-
-  const content = parseJsonReply(contentText);
+  // Anything malformed is dropped before the check sees it.
+  if (content?.content) content.content.interactives = parseInteractives(content.content.interactives, { withCode: false });
+  // A sketch is written alongside the check, and kept only if the check keeps its brief.
+  const sketch = startSketch(courseTitle, module.title, content?.content);
+  // The check improves a lesson; it is never a reason to lose one. If it fails, keep what was written,
+  // except the interactives: one that wasn't checked is not shown.
+  try {
+    content = await factCheck(courseTitle, module.title, content);
+    if (content?.content) content.content.interactives = await finishSketch(content.content.interactives, sketch);
+  } catch (error) {
+    console.error("Fact-check skipped:", error);
+    if (content?.content) content.content.interactives = [];
+  }
 
   const [existingQuizzes, existingResources] = await Promise.all([
     storage.getQuizzesByModule(module.id),
     storage.getResourcesByModule(module.id),
   ]);
 
-  const quizzes: any[] = existingQuizzes.length === 0 && Array.isArray(content.quizzes) ? content.quizzes : [];
-  const resources: any[] =
-    existingResources.length > 0
-      ? []
-      : verifiedResources.length > 0
-        ? verifiedResources
-        : Array.isArray(content.resources) ? content.resources : [];
+  const quizzes: any[] = existingQuizzes.length === 0 && Array.isArray(content.quizzes)
+    ? content.quizzes.filter(usableQuiz)
+    : [];
+  const resources: any[] = existingResources.length === 0 ? furtherReading : [];
 
   await Promise.all([
     ...quizzes.map((quiz, q) =>
@@ -304,16 +293,14 @@ async function generateCourseContent(courseId: string, prompt: string, emit: Gen
 
   let outline: any;
   try {
-    outline = parseJsonReply(
-      await generateWithClaude(
-        COURSE_OUTLINE_PROMPT,
-        `Create a course outline for: "${prompt}". Return ONLY valid JSON.`,
-        "low",
-      ),
-    );
+    outline = await generateJson({
+      system: COURSE_OUTLINE_PROMPT,
+      prompt: `Create a course outline for: "${prompt}". Return ONLY valid JSON.`,
+    });
     if (!Array.isArray(outline.modules) || outline.modules.length === 0) {
       throw new Error("The outline came back without any modules");
     }
+    outline.modules = outline.modules.slice(0, 6);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Generation failed";
     await storage.updateCourse(courseId, {
@@ -389,20 +376,30 @@ async function generateCourseContent(courseId: string, prompt: string, emit: Gen
 // (Assumes a single server instance.)
 async function failInterruptedGenerations() {
   const error = "Generation was interrupted. Try again.";
-  await db
-    .update(courses)
-    .set({ curriculum: sql`jsonb_build_object('generating', false, 'failed', true, 'error', ${error}::text)` })
-    .where(sql`${courses.curriculum}->>'generating' = 'true'`);
-  await db
-    .update(modules)
-    .set({ content: sql`jsonb_build_object('loading', false, 'failed', true, 'error', ${error}::text)` })
-    .where(sql`${modules.content}->>'loading' = 'true'`);
+  for (const course of db.select({ id: courses.id, curriculum: courses.curriculum }).from(courses).all()) {
+    if (!course.curriculum?.generating) continue;
+    const curriculum = { generating: false, failed: true, error };
+    db.update(courses).set({ curriculum }).where(eq(courses.id, course.id)).run();
+  }
+  for (const module of db.select({ id: modules.id, content: modules.content }).from(modules).all()) {
+    if (!module.content?.loading) continue;
+    const content = { loading: false, failed: true, error };
+    db.update(modules).set({ content }).where(eq(modules.id, module.id)).run();
+  }
 }
 
-export async function registerRoutes(
-  httpServer: Server,
-  app: Express
-): Promise<Server> {
+/** Takes one from the visitor's daily allowance before a route that calls a model. */
+function allowance(kind: "module" | "quick") {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!aiConfigured()) return res.status(503).json({ error: "AI service not configured" });
+    spend(req, kind);
+    next();
+  };
+}
+
+export async function registerRoutes(app: Express) {
+  app.use("/api", ownsBodyRecords);
+
   await failInterruptedGenerations();
 
   // Profile endpoints
@@ -447,7 +444,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/courses/:id", isAuthenticated, async (req: Request, res: Response) => {
+  app.delete("/api/courses/:id", isAuthenticated, owns("course"), async (req: Request, res: Response) => {
     try {
       const user = req.user as any;
       const course = await storage.getCourse(req.params.id as string);
@@ -468,7 +465,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/courses/:id/archive", isAuthenticated, async (req: Request, res: Response) => {
+  app.post("/api/courses/:id/archive", isAuthenticated, owns("course"), async (req: Request, res: Response) => {
     try {
       const user = req.user as any;
       const { archived } = req.body;
@@ -490,7 +487,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/courses/:id", isAuthenticated, async (req: Request, res: Response) => {
+  app.get("/api/courses/:id", isAuthenticated, owns("course"), async (req: Request, res: Response) => {
     try {
       const course = await storage.getCourse(req.params.id as string);
       if (!course) {
@@ -502,7 +499,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/courses/:id/modules", isAuthenticated, async (req: Request, res: Response) => {
+  app.get("/api/courses/:id/modules", isAuthenticated, owns("course"), async (req: Request, res: Response) => {
     try {
       const modules = await storage.getModulesByCourse(req.params.id as string);
       res.json(modules);
@@ -511,104 +508,10 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/courses/generate", isAuthenticated, async (req: Request, res: Response) => {
-    try {
-      const user = req.user as any;
-      const { prompt } = req.body;
-      
-      if (!prompt || typeof prompt !== "string") {
-        return res.status(400).json({ error: "Prompt is required" });
-      }
-      
-      if (!process.env.ANTHROPIC_API_KEY) {
-        return res.status(500).json({ error: "AI service not configured" });
-      }
-      
-      const content = await generateWithClaude(
-        CURRICULUM_PROMPT,
-        `Create a complete curriculum for the topic: "${prompt}". Make it engaging and progressive. Return ONLY valid JSON, no markdown.`
-      );
-      
-      let jsonStr = content
-        .replace(/```json\s*/gi, '')
-        .replace(/```\s*/g, '')
-        .trim();
-      
-      let curriculum;
-      try {
-        curriculum = JSON.parse(jsonStr);
-      } catch (parseError) {
-        console.error("JSON Parse Error:", parseError);
-        return res.status(500).json({ error: "Failed to parse AI response" });
-      }
-      
-      // Create course
-      const course = await storage.createCourse({
-        userId: user.claims.sub,
-        title: curriculum.title || prompt,
-        description: curriculum.description || "",
-        prompt: prompt,
-        curriculum: curriculum,
-        totalModules: curriculum.modules?.length || 0,
-        estimatedHours: curriculum.estimatedHours || 0,
-      });
-      
-      // Create modules
-      if (curriculum.modules && Array.isArray(curriculum.modules)) {
-        for (const moduleData of curriculum.modules) {
-          const module = await storage.createModule({
-            courseId: course.id,
-            title: moduleData.title || "Untitled Module",
-            description: moduleData.description || "",
-            order: moduleData.order || 1,
-            content: moduleData.content || {},
-            estimatedMinutes: moduleData.estimatedMinutes || 30,
-          });
-          
-          // Create quizzes for module
-          if (moduleData.quizzes && Array.isArray(moduleData.quizzes)) {
-            for (let i = 0; i < moduleData.quizzes.length; i++) {
-              const quiz = moduleData.quizzes[i];
-              await storage.createQuiz({
-                moduleId: module.id,
-                question: quiz.question || "",
-                options: quiz.options || [],
-                correctAnswer: quiz.correctAnswer || "",
-                explanation: quiz.explanation || "",
-                order: i + 1,
-              });
-            }
-          }
-          
-          // Create resources for module
-          if (moduleData.resources && Array.isArray(moduleData.resources)) {
-            for (const resource of moduleData.resources) {
-              await storage.createResource({
-                courseId: course.id,
-                moduleId: module.id,
-                type: resource.type || "article",
-                title: resource.title || "Untitled Resource",
-                author: resource.author || null,
-                url: resource.url || null,
-                summary: resource.summary || null,
-              });
-            }
-          }
-        }
-      }
-      
-      res.json(course);
-      
-    } catch (error: any) {
-      console.error("Course generation error:", error);
-      res.status(500).json({ error: error.message || "Failed to generate course" });
-    }
-  });
-
   // Fast course generation - creates course immediately, generates content in background
   app.post("/api/courses/generate-stream", isAuthenticated, async (req: Request, res: Response) => {
     const user = req.user as any;
-    const { prompt } = req.body;
+    const prompt = typeof req.body.prompt === "string" ? req.body.prompt.trim().slice(0, 500) : "";
 
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
@@ -619,19 +522,21 @@ export async function registerRoutes(
       if (!res.writableEnded) res.write(`data: ${JSON.stringify({ type, ...data })}\n\n`);
     };
 
-    if (!prompt || typeof prompt !== "string") {
+    if (!prompt) {
       sendEvent('error', { message: 'Prompt is required' });
       res.end();
       return;
     }
 
-    if (!process.env.ANTHROPIC_API_KEY) {
+    if (!aiConfigured()) {
       sendEvent('error', { message: 'AI service not configured' });
       res.end();
       return;
     }
 
     try {
+      spend(req, "course");
+
       // Create the course immediately so the client can navigate to it while content generates
       sendEvent('progress', { step: 'creating', message: 'Setting up your course...' });
 
@@ -650,26 +555,35 @@ export async function registerRoutes(
       await generateCourseContent(course.id, prompt, sendEvent);
       sendEvent('complete', { courseId: course.id });
     } catch (error: any) {
-      console.error("Streaming course generation error:", error);
+      if (!(error instanceof LimitReached)) console.error("Streaming course generation error:", error);
       sendEvent('error', { message: error.message || 'Generation failed' });
     }
     res.end();
   });
 
   // Retry a course whose outline failed. Runs in the background; the course page polls.
-  app.post("/api/courses/:id/retry", isAuthenticated, async (req: Request, res: Response) => {
+  app.post("/api/courses/:id/retry", isAuthenticated, owns("course"), async (req: Request, res: Response) => {
     const user = req.user as any;
     const course = await storage.getCourse(req.params.id as string);
     if (!course || course.userId !== user.claims.sub) {
       return res.status(404).json({ error: "Course not found" });
     }
-    if (!(course.curriculum as any)?.failed) {
+    // Failed, or stalled: no modules, not writing, started over three minutes ago (the page offers
+    // a retry for both).
+    const curriculum = course.curriculum as any;
+    const startedMs = new Date(curriculum?.startedAt ?? course.createdAt ?? Date.now()).getTime();
+    const stalled =
+      curriculum?.generating !== true &&
+      Date.now() - startedMs > 3 * 60 * 1000 &&
+      (await storage.getModulesByCourse(course.id)).length === 0;
+    if (!curriculum?.failed && !stalled) {
       return res.status(409).json({ error: "Course is not in a failed state" });
     }
-    if (!process.env.ANTHROPIC_API_KEY) {
+    if (!aiConfigured()) {
       return res.status(503).json({ error: "AI service not configured" });
     }
 
+    spend(req, "course");
     const updated = await storage.updateCourse(course.id, { curriculum: { generating: true } });
     res.json(updated);
 
@@ -679,7 +593,7 @@ export async function registerRoutes(
   });
 
   // Module endpoints
-  app.get("/api/modules/:id", isAuthenticated, async (req: Request, res: Response) => {
+  app.get("/api/modules/:id", isAuthenticated, owns("module"), async (req: Request, res: Response) => {
     try {
       const module = await storage.getModule(req.params.id as string);
       if (!module) {
@@ -691,7 +605,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/modules/:id/quizzes", isAuthenticated, async (req: Request, res: Response) => {
+  app.get("/api/modules/:id/quizzes", isAuthenticated, owns("module"), async (req: Request, res: Response) => {
     try {
       const quizzes = await storage.getQuizzesByModule(req.params.id as string);
       res.json(quizzes);
@@ -700,7 +614,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/modules/:id/resources", isAuthenticated, async (req: Request, res: Response) => {
+  app.get("/api/modules/:id/resources", isAuthenticated, owns("module"), async (req: Request, res: Response) => {
     try {
       const resources = await storage.getResourcesByModule(req.params.id as string);
       res.json(resources);
@@ -710,7 +624,7 @@ export async function registerRoutes(
   });
 
   // Regenerate module content for stuck modules
-  app.post("/api/modules/:id/regenerate", isAuthenticated, async (req: Request, res: Response) => {
+  app.post("/api/modules/:id/regenerate", isAuthenticated, owns("module"), allowance("module"), async (req: Request, res: Response) => {
     try {
       const moduleId = req.params.id as string;
       const module = await storage.getModule(moduleId);
@@ -884,7 +798,7 @@ export async function registerRoutes(
   });
 
   // Source endpoints (NotebookLM style)
-  app.get("/api/sources/:notebookId", isAuthenticated, async (req: Request, res: Response) => {
+  app.get("/api/sources/:notebookId", isAuthenticated, owns("course", "notebookId"), async (req: Request, res: Response) => {
     try {
       const sources = await storage.getSourcesByNotebook(req.params.notebookId as string);
       res.json(sources);
@@ -915,7 +829,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/sources/:id", isAuthenticated, async (req: Request, res: Response) => {
+  app.delete("/api/sources/:id", isAuthenticated, owns("source"), async (req: Request, res: Response) => {
     try {
       await storage.deleteSource(req.params.id as string);
       res.json({ success: true });
@@ -925,7 +839,7 @@ export async function registerRoutes(
   });
 
   // Chat endpoints
-  app.get("/api/chat/:notebookId", isAuthenticated, async (req: Request, res: Response) => {
+  app.get("/api/chat/:notebookId", isAuthenticated, owns("course", "notebookId"), async (req: Request, res: Response) => {
     try {
       const messages = await storage.getChatMessages(req.params.notebookId as string);
       res.json(messages);
@@ -934,55 +848,100 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/chat", isAuthenticated, async (req: Request, res: Response) => {
-    try {
-      const user = req.user as any;
-      const { notebookId, message } = req.body;
-      
-      // Save user message
-      await storage.createChatMessage({
-        userId: user.claims.sub,
-        notebookId,
-        role: "user",
-        content: message,
-      });
-      
-      // Get sources for context
-      const sources = await storage.getSourcesByNotebook(notebookId);
-      const sourceContext = sources
-        .filter(s => s.content)
-        .map(s => `Source: ${s.title}\n${s.content}`)
-        .join("\n\n---\n\n");
-      
-      if (!process.env.ANTHROPIC_API_KEY) {
-        return res.status(500).json({ error: "AI service not configured" });
-      }
-      
-      const systemPrompt = sourceContext 
-        ? `You are a helpful AI assistant. Answer the user's question based on the following sources. Cite specific sources when relevant. If the answer isn't in the sources, say so but still try to help.
+  /** Ends an answer that was stopped part-way; the client shows it as "Stopped". */
+  const STOPPED_MARK = "\n\n[stopped]";
 
-SOURCES:
-${sourceContext}`
-        : `You are a helpful AI assistant. The user hasn't added any sources yet. Encourage them to add documents, URLs, or text to get more personalized answers. Still try to answer their question helpfully.`;
-      
-      const aiResponse = await generateWithClaude(systemPrompt, message);
-      
-      // Save AI response
-      const aiMessage = await storage.createChatMessage({
-        userId: user.claims.sub,
-        notebookId,
-        role: "assistant",
-        content: aiResponse,
+  // Answers stream as server-sent events: "text" with everything written so far, then "done"
+  // with the saved reply, or "error". The question is saved first, so it is never lost.
+  app.post("/api/chat", isAuthenticated, allowance("quick"), async (req: Request, res: Response) => {
+    const user = req.user as any;
+    const notebookId = String(req.body.notebookId ?? "");
+    const message = typeof req.body.message === "string" ? req.body.message.trim().slice(0, 4000) : "";
+    if (!notebookId || !message) return res.status(400).json({ error: "A question is required" });
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders();
+    const send = (type: string, data: object) => {
+      if (!res.writableEnded) res.write(`data: ${JSON.stringify({ type, ...data })}\n\n`);
+    };
+    const stopped = new AbortController();
+    res.on("close", () => {
+      if (!res.writableFinished) stopped.abort();
+    });
+
+    let written = "";
+    try {
+      let earlier = (await storage.getChatMessages(notebookId)).slice(-11);
+      // Trying again after a failure: the question is already saved, so it isn't saved twice.
+      const last = earlier[earlier.length - 1];
+      if (req.body.retry === true && last?.role === "user" && last.content === message) {
+        earlier = earlier.slice(0, -1);
+      } else {
+        await storage.createChatMessage({ userId: user.claims.sub, notebookId, role: "user", content: message });
+      }
+      earlier = earlier.slice(-10);
+
+      // The open module is always read in full; sources, when the learner added any, come first.
+      const sources = (await storage.getSourcesByNotebook(notebookId)).filter((s) => s.content);
+      const sourceContext = sources
+        .map((s) => `Source: ${s.title}\n${s.content}`)
+        .join("\n\n---\n\n")
+        .slice(0, 16_000);
+      const lessons = await storage.getModulesByCourse(notebookId);
+      const open = lessons.find((lesson) => lesson.id === req.body.moduleId);
+      const openText = open ? String(open.content?.detailedExplanation ?? "") : "";
+      const outline = lessons
+        .filter((lesson) => lesson !== open)
+        .map((lesson) => `Module ${lesson.order}: ${lesson.title}\n${String(lesson.content?.overview ?? "").slice(0, 1200)}`)
+        .join("\n\n")
+        .slice(0, sourceContext ? 6_000 : 14_000);
+
+      const context = [
+        "You are a tutor helping someone through a course. Name the module or source an answer comes from.",
+        sourceContext &&
+          `The learner added these sources. Prefer them; if the answer isn't in them or the course, say so, then help anyway.\n\nSOURCES:\n${sourceContext}`,
+        open &&
+          (openText
+            ? `The learner is reading Module ${open.order}: "${open.title}". "This module" means this one.\n\nOPEN MODULE:\n${openText.slice(0, 12_000)}`
+            : `The learner is reading Module ${open.order}: "${open.title}", which is still being written. Say so if they ask about it.`),
+        outline && `OTHER MODULES:\n${outline}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      const style =
+        "\n\nAnswer plainly and briefly: at most 150 words unless asked for more. You may use short Markdown: paragraphs, bulleted or numbered lists, and bold for key terms. No headings, tables or emoji. When asked to quiz, ask one question at a time and wait for the answer.";
+      const history = earlier.length
+        ? `Conversation so far:\n${earlier.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.content}`).join("\n\n")}\n\nLearner's new message:\n`
+        : "";
+
+      const reply = await generateText({
+        system: context + style,
+        prompt: history + message,
+        maxTokens: 2000,
+        signal: stopped.signal,
+        onText: (snapshot) => {
+          written = snapshot;
+          send("text", { text: snapshot });
+        },
       });
-      
-      res.json(aiMessage);
+      const saved = await storage.createChatMessage({ userId: user.claims.sub, notebookId, role: "assistant", content: reply.trim() });
+      send("done", { message: saved });
     } catch (error: any) {
-      console.error("Chat error:", error);
-      res.status(500).json({ error: error.message || "Failed to process chat" });
+      // A stopped answer keeps what was written so far.
+      if (stopped.signal.aborted && written.trim()) {
+        await storage.createChatMessage({ userId: user.claims.sub, notebookId, role: "assistant", content: written.trim() + STOPPED_MARK });
+      } else {
+        console.error("Chat error:", error);
+        send("error", { message: error?.message || "The answer could not be written." });
+      }
+    } finally {
+      res.end();
     }
   });
 
-  app.delete("/api/chat/:notebookId", isAuthenticated, async (req: Request, res: Response) => {
+  app.delete("/api/chat/:notebookId", isAuthenticated, owns("course", "notebookId"), async (req: Request, res: Response) => {
     try {
       await storage.clearChatHistory(req.params.notebookId as string);
       res.json({ success: true });
@@ -1025,7 +984,7 @@ ${sourceContext}`
     }
   });
 
-  app.put("/api/notes/:id", isAuthenticated, async (req: Request, res: Response) => {
+  app.put("/api/notes/:id", isAuthenticated, owns("note"), async (req: Request, res: Response) => {
     try {
       const { content } = req.body;
       
@@ -1041,7 +1000,7 @@ ${sourceContext}`
     }
   });
 
-  app.delete("/api/notes/:id", isAuthenticated, async (req: Request, res: Response) => {
+  app.delete("/api/notes/:id", isAuthenticated, owns("note"), async (req: Request, res: Response) => {
     try {
       await storage.deleteNote(req.params.id as string);
       res.json({ success: true });
@@ -1170,7 +1129,7 @@ ${sourceContext}`
     }
   });
 
-  app.put("/api/folders/:id", isAuthenticated, async (req: Request, res: Response) => {
+  app.put("/api/folders/:id", isAuthenticated, owns("folder"), async (req: Request, res: Response) => {
     try {
       const { name, color } = req.body;
       
@@ -1182,7 +1141,7 @@ ${sourceContext}`
     }
   });
 
-  app.delete("/api/folders/:id", isAuthenticated, async (req: Request, res: Response) => {
+  app.delete("/api/folders/:id", isAuthenticated, owns("folder"), async (req: Request, res: Response) => {
     try {
       await storage.deleteFolder(req.params.id as string);
       res.json({ success: true });
@@ -1191,7 +1150,7 @@ ${sourceContext}`
     }
   });
 
-  app.post("/api/folders/:id/courses", isAuthenticated, async (req: Request, res: Response) => {
+  app.post("/api/folders/:id/courses", isAuthenticated, owns("folder"), async (req: Request, res: Response) => {
     try {
       const { courseId } = req.body;
       
@@ -1207,7 +1166,7 @@ ${sourceContext}`
     }
   });
 
-  app.delete("/api/folders/:id/courses/:courseId", isAuthenticated, async (req: Request, res: Response) => {
+  app.delete("/api/folders/:id/courses/:courseId", isAuthenticated, owns("folder"), async (req: Request, res: Response) => {
     try {
       await storage.removeCourseFromFolder(req.params.courseId as string, req.params.id as string);
       res.json({ success: true });
@@ -1216,7 +1175,7 @@ ${sourceContext}`
     }
   });
 
-  app.get("/api/folders/:id/courses", isAuthenticated, async (req: Request, res: Response) => {
+  app.get("/api/folders/:id/courses", isAuthenticated, owns("folder"), async (req: Request, res: Response) => {
     try {
       const courses = await storage.getCoursesByFolder(req.params.id as string);
       res.json(courses);
@@ -1269,7 +1228,7 @@ ${sourceContext}`
     }
   });
 
-  app.post("/api/flashcards/generate/:moduleId", isAuthenticated, async (req: Request, res: Response) => {
+  app.post("/api/flashcards/generate/:moduleId", isAuthenticated, owns("module", "moduleId"), allowance("quick"), async (req: Request, res: Response) => {
     try {
       const user = req.user as any;
       const moduleId = req.params.moduleId as string;
@@ -1282,10 +1241,6 @@ ${sourceContext}`
       const course = await storage.getCourse(module.courseId);
       if (!course) {
         return res.status(404).json({ error: "Course not found" });
-      }
-      
-      if (!process.env.ANTHROPIC_API_KEY) {
-        return res.status(500).json({ error: "AI service not configured" });
       }
       
       const content = module.content as any;
@@ -1305,18 +1260,11 @@ ${sourceContext}`
 Content:
 ${contentText}`;
       
-      const response = await generateWithClaude(
-        "You are an expert educator creating flashcards for spaced repetition learning. Create clear, concise question-answer pairs. Return ONLY valid JSON array.",
-        prompt
-      );
-      
-      let flashcardsData;
-      try {
-        const jsonStr = response.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
-        flashcardsData = JSON.parse(jsonStr);
-      } catch (e) {
-        return res.status(500).json({ error: "Failed to parse AI response" });
-      }
+      const flashcardsData = await generateJson({
+        system: "You are an expert educator creating flashcards for spaced repetition learning. Create clear, concise question-answer pairs. Return ONLY valid JSON array.",
+        prompt,
+        maxTokens: 3000,
+      });
       
       const createdFlashcards = [];
       for (const card of flashcardsData) {
@@ -1337,7 +1285,7 @@ ${contentText}`;
     }
   });
 
-  app.post("/api/flashcards/:id/review", isAuthenticated, async (req: Request, res: Response) => {
+  app.post("/api/flashcards/:id/review", isAuthenticated, owns("flashcard"), async (req: Request, res: Response) => {
     try {
       const { quality } = req.body;
       
@@ -1353,7 +1301,7 @@ ${contentText}`;
     }
   });
 
-  app.delete("/api/flashcards/:id", isAuthenticated, async (req: Request, res: Response) => {
+  app.delete("/api/flashcards/:id", isAuthenticated, owns("flashcard"), async (req: Request, res: Response) => {
     try {
       await storage.deleteFlashcard(req.params.id as string);
       res.json({ success: true });
@@ -1364,7 +1312,30 @@ ${contentText}`;
   });
 
   // Shared courses
-  app.post("/api/courses/:id/share", isAuthenticated, async (req: Request, res: Response) => {
+  // The course's current link, if it has one, so the dialog shows it instead of making another.
+  app.get("/api/courses/:id/share-status", isAuthenticated, owns("course"), async (req: Request, res: Response) => {
+    try {
+      const shares = await storage.getSharedCoursesForCourse(req.params.id as string);
+      res.json(shares[0] ?? null);
+    } catch (error) {
+      console.error("Share status error:", error);
+      res.status(500).json({ error: "Couldn't check the share link" });
+    }
+  });
+
+  // Stop sharing: every link to the course stops working.
+  app.delete("/api/courses/:id/share", isAuthenticated, owns("course"), async (req: Request, res: Response) => {
+    try {
+      const shares = await storage.getSharedCoursesForCourse(req.params.id as string);
+      for (const share of shares) await storage.deleteSharedCourse(share.id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Stop sharing error:", error);
+      res.status(500).json({ error: "Couldn't stop sharing" });
+    }
+  });
+
+  app.post("/api/courses/:id/share", isAuthenticated, owns("course"), async (req: Request, res: Response) => {
     try {
       const user = req.user as any;
       const courseId = req.params.id as string;
@@ -1378,8 +1349,9 @@ ${contentText}`;
         return res.status(403).json({ error: "Not authorized to share this course" });
       }
       
-      const sharedCourse = await storage.createSharedCourse(courseId, user.claims.sub);
-      res.json(sharedCourse);
+      // One link per course: sharing again returns the link already out there.
+      const [existing] = await storage.getSharedCoursesForCourse(courseId);
+      res.json(existing ?? (await storage.createSharedCourse(courseId, user.claims.sub)));
     } catch (error) {
       console.error("Share course error:", error);
       res.status(500).json({ error: "Failed to share course" });
@@ -1400,14 +1372,32 @@ ${contentText}`;
       
       const modules = await storage.getModulesByCourse(course.id);
       
-      res.json({ sharedCourse, course, modules });
+      // Only what the reader's page shows: no owner id, no prompt.
+      res.json({
+        sharedCourse: { shareCode: sharedCourse.shareCode, createdAt: sharedCourse.createdAt },
+        course: {
+          id: course.id,
+          title: course.title,
+          description: course.description,
+          estimatedHours: course.estimatedHours,
+          totalModules: course.totalModules,
+        },
+        modules: modules.map((m) => ({
+          id: m.id,
+          title: m.title,
+          description: m.description,
+          order: m.order,
+          content: m.content,
+          estimatedMinutes: m.estimatedMinutes,
+        })),
+      });
     } catch (error) {
       console.error("Get shared course error:", error);
       res.status(500).json({ error: "Failed to fetch shared course" });
     }
   });
 
-  app.delete("/api/shared/:id", isAuthenticated, async (req: Request, res: Response) => {
+  app.delete("/api/shared/:id", isAuthenticated, owns("share"), async (req: Request, res: Response) => {
     try {
       await storage.deleteSharedCourse(req.params.id as string);
       res.json({ success: true });
@@ -1429,7 +1419,7 @@ ${contentText}`;
     }
   });
 
-  app.post("/api/certificates/:courseId", isAuthenticated, async (req: Request, res: Response) => {
+  app.post("/api/certificates/:courseId", isAuthenticated, owns("course", "courseId"), async (req: Request, res: Response) => {
     try {
       const user = req.user as any;
       const courseId = req.params.courseId as string;
@@ -1484,7 +1474,7 @@ ${contentText}`;
     }
   });
 
-  app.delete("/api/custom-quizzes/:id", isAuthenticated, async (req: Request, res: Response) => {
+  app.delete("/api/custom-quizzes/:id", isAuthenticated, owns("quiz"), async (req: Request, res: Response) => {
     try {
       await storage.deleteCustomQuiz(req.params.id as string);
       res.json({ success: true });
@@ -1495,8 +1485,7 @@ ${contentText}`;
   });
 
   app.get("/api/health", (req, res) => {
-    res.json({ status: "ok", aiConfigured: !!process.env.ANTHROPIC_API_KEY });
+    res.json({ status: "ok", aiConfigured: aiConfigured() });
   });
 
-  return httpServer;
 }
