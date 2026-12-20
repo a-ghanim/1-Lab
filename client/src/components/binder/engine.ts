@@ -1285,6 +1285,8 @@ export class BinderEngine {
   }
 
   open() {
+    // A close still in progress would shut the cover again once its pages are back.
+    this.clearTimers();
     this.coverTarget = Math.PI;
     this.emit();
   }
@@ -1292,8 +1294,9 @@ export class BinderEngine {
   /** Turns pages until `count` are over, one after another. */
   private turnTo(count: number, startDelay = 0) {
     count = clamp(count, 0, PAGE_COUNT);
-    const forward = this.pages.filter((p, i) => i < count && p.target < Math.PI / 2);
-    const backward = this.pages.filter((p, i) => i >= count && p.target > Math.PI / 2).reverse();
+    // Fanned pages stand part-way, so anything not already lying on its side is sent there.
+    const forward = this.pages.filter((p, i) => i < count && p.target !== Math.PI);
+    const backward = this.pages.filter((p, i) => i >= count && p.target !== 0).reverse();
     forward.forEach((p, n) => this.later(() => (p.target = Math.PI), startDelay + n * 90));
     backward.forEach((p, n) => this.later(() => (p.target = 0), startDelay + n * 90));
     const total = startDelay + Math.max(forward.length, backward.length) * 90;
@@ -1310,11 +1313,13 @@ export class BinderEngine {
   }
 
   next() {
+    if (this.fanned) return this.toggleFan();
     if (this.coverTarget < Math.PI / 2) return this.open();
     this.turnTo(this.turnedCount + 1);
   }
 
   prev() {
+    if (this.fanned) return this.toggleFan();
     if (this.coverTarget < Math.PI / 2) return;
     if (this.turnedCount === 0) return this.close();
     this.turnTo(this.turnedCount - 1);
@@ -1328,11 +1333,17 @@ export class BinderEngine {
       this.camGoal.pol = Math.PI / 2;
     }
     const wait = this.turnTo(0);
-    this.later(() => {
+    // The cover comes over once every page is back down on the stack.
+    const shut = () => {
+      if (!this.reduce && this.pages.some((p) => p.angle > 0.05)) {
+        this.later(shut, 60);
+        return;
+      }
       this.coverTarget = 0;
       this.camGoal.panX = this.camGoal.panY = 0;
       this.emit();
-    }, wait + 200);
+    };
+    this.later(shut, wait);
     this.select(null);
     this.emit();
   }
