@@ -499,8 +499,8 @@ export default function Landing() {
             <a href="/pricing" className="hover:text-background">Pricing</a>
             <a href="/refunds" className="hover:text-background">Refunds</a>
             <a href="mailto:1lab-support@googlegroups.com" className="hover:text-background">Contact</a>
+            <a href="https://abdou-ghanim.pages.dev" className="whitespace-normal hover:text-background">Made by Abdou Ghanim</a>
             <span>&copy; {new Date().getFullYear()} 1Lab</span>
-            <a href="https://abdou-ghanim.pages.dev" className="hover:text-background">Made by Abdou Ghanim</a>
           </span>
         </footer>
       </section>
