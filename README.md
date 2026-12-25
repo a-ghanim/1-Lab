@@ -24,7 +24,7 @@ Type any topic and 1Lab writes you a course on it: an outline, then every module
 | Database | The Durable Object's own SQLite, through Drizzle |
 | AI | Claude Haiku 5.5 writes; Claude Sonnet 5.5 fact-checks each lesson before it is saved |
 
-The browser talks to a Cloudflare Pages project that serves the client and forwards `/api` to the backend. The backend has no public address of its own.
+The browser talks to a Cloudflare Pages project that only forwards to one Worker. The Worker serves the client and, for `/api`, the backend; it has no public address of its own.
 
 ### Limits on the public demo
 
@@ -53,20 +53,36 @@ The app opens at [localhost:5000](http://localhost:5000). To use real sign-in th
 
 ## Deploy your own
 
-Set your own `account_id` in `wrangler.jsonc`, then:
+Set your own `accountId` in `cloudflare.config.ts`, then:
 
 ```bash
-npx wrangler pages project create 1-lab --production-branch main
-npx wrangler secret put SESSION_SECRET
-npx wrangler secret put AI_API_KEY
-npm run deploy
+npm run deploy   # cf deploy
+```
+
+One Worker, `1-lab-api` (`cloudflare.config.ts`): it serves the built client as static assets, and for
+`/api/*` it rate limits each visitor and hands the request to the Durable Object, which runs Express
+next to its SQLite.
+
+### Secrets
+
+`npx cf workers secrets update <NAME> --worker 1-lab-api` asks for the value and hides it as you type.
+`SESSION_SECRET` and `AI_API_KEY` are required; the Google and Paddle ones are in
+[`.dev.vars.example`](.dev.vars.example).
+
+### The public address
+
+`1-lab.pages.dev` belongs to a Pages project that only forwards to the Worker (`pages/_worker.js`,
+through the service binding `API`). It doesn't change when 1Lab does. To put it up again:
+
+```bash
+npx cf pages deployments create 1-lab --branch main --manifest '{}' --worker-js pages/_worker.js
 ```
 
 ### Continuous deployment
 
-`.github/workflows/deploy.yml` runs `npm run check` and `npm run build` on every pull request. On every push to `main` it then runs `npm run deploy`, which ships the API Worker and the Pages site.
+`.github/workflows/deploy.yml` runs `npm run check` and `npm run build` on every pull request. On every push to `main` it then runs `npm run deploy`, which ships the Worker, once the repository has the token below. Without it the deploy step is skipped and the Worker is deployed by hand.
 
-It needs one repository secret, `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with **Workers Scripts: Edit** and **Cloudflare Pages: Edit** on the account in `wrangler.jsonc`. The app's own secrets stay in Cloudflare, set with `wrangler secret put`.
+It needs one repository secret, `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with **Workers Scripts: Edit** on the account in `cloudflare.config.ts`. The app's own secrets stay in Cloudflare.
 
 ## License
 

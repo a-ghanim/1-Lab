@@ -1,6 +1,0 @@
-{
-  "name": "1-lab",
-  "pages_build_output_dir": "../dist/public",
-  "compatibility_date": "2026-12-01",
-  "services": [{ "binding": "API", "service": "1-lab-api" }]
-}
