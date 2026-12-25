@@ -52,8 +52,9 @@ export function Privacy() {
           cookies and runs no analytics.
         </li>
         <li>
-          <strong>Counts of use per day</strong>, kept under a code made from the ID Google gives 1Lab or, for guests, your
-          network address, to keep the free service within its limits. They are deleted the next day.
+          <strong>Counts of use per day</strong>, to keep the free service within its limits. If you sign in, they are kept
+          under a code made from the ID Google gives 1Lab; for guests, under your network address itself. They are deleted
+          the next day.
         </li>
         <li>
           <strong>If you subscribe to Pro:</strong> the state of your subscription (whether it is active, when it renews or ends)
@@ -90,10 +91,10 @@ export function Privacy() {
       <p>
         In Settings you can download everything in your account as one file, sign out of every device, and delete your
         account. Deleting removes your account and everything in it from the database straight away, and cancels a Pro
-        subscription first. One thing stays for a day: the count of what you used today. It is kept under a code made from
-        the ID Google gives 1Lab, without your name or email, so signing in again with the same Google account does not
-        start the day's allowance again. It is deleted the next day. Paddle keeps its own payment records, as the law
-        requires.
+        subscription first. One thing stays: the count of what you used today, so that signing in again does not reset the
+        day's allowance. It is kept without your name or email, under a code made from the ID Google gives 1Lab or, for
+        what you used as a guest, under your network address. It is deleted the next day. Paddle keeps its own payment
+        records, as the law requires.
       </p>
 
       <h2>Contact</h2>

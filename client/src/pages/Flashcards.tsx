@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { whyNot } from "@/lib/queryClient";
 import { Layout } from "@/components/Layout";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -92,9 +93,8 @@ export default function Flashcards() {
       const res = await fetch(`/api/flashcards/generate/${moduleId}`, {
         method: "POST",
         credentials: "include",
-      });
-      // The server says why, such as a day's limit being reached: that is what the person reads.
-      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "Couldn't make the flashcards.");
+      }).catch(() => null);
+      if (!res?.ok) throw new Error(await whyNot(res, "Couldn't make the flashcards. Try again."));
       return res.json();
     },
     onError: (error: Error) => toast({ description: error.message, variant: "destructive" }),

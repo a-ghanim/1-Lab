@@ -626,7 +626,7 @@ export async function registerRoutes(app: Express) {
       Date.now() - startedMs > 3 * 60 * 1000 &&
       (await storage.getModulesByCourse(course.id)).length === 0;
     if (!curriculum?.failed && !stalled) {
-      return res.status(409).json({ error: "Course is not in a failed state" });
+      return res.status(409).json({ error: "This course has changed since you opened it. Reload the page." });
     }
     if (!aiConfigured()) {
       return res.status(503).json({ error: "AI service not configured" });

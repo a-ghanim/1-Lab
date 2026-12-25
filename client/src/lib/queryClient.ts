@@ -7,6 +7,16 @@ async function throwIfResNotOk(res: Response) {
   }
 }
 
+/**
+ * Why a request was turned away, in words for the person: the server's own sentence when it chose one (a day's limit,
+ * a record that is gone), otherwise the fallback. A lost connection (no response) and a server fault get the fallback,
+ * because what they carry was not written for people.
+ */
+export async function whyNot(res: Response | null, fallback: string): Promise<string> {
+  if (!res || res.status >= 500) return fallback;
+  return (await res.json().catch(() => null))?.error || fallback;
+}
+
 export async function apiRequest(
   method: string,
   url: string,

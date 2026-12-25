@@ -40,9 +40,9 @@ export class Server extends DurableObject<Env> {
   }
 
   async alarm() {
-    await deleteStaleGuests();
     // The privacy page says a day's counts are deleted the next day, whether or not anyone uses 1Lab then.
     forgetEarlierDays();
+    await deleteStaleGuests();
     await this.ctx.storage.setAlarm(Date.now() + DAY);
   }
 }
