@@ -66,7 +66,7 @@ function untilReset(now: Date): string {
   const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
   const minutes = Math.ceil((next - now.getTime()) / 60_000);
   if (minutes < 60) return `in ${minutes} minute${minutes === 1 ? "" : "s"}`;
-  const hours = Math.round(minutes / 60);
+  const hours = Math.ceil(minutes / 60);
   return `in ${hours} hour${hours === 1 ? "" : "s"}`;
 }
 
@@ -90,6 +90,11 @@ function personKey(userId: string): string {
   return `person:${createHash("sha256").update(`${identity.provider}:${identity.subject}`).digest("hex").slice(0, 32)}`;
 }
 
+/** Removes the counts of earlier days. Run by each spend, and once a day by the Durable Object's alarm. */
+export function forgetEarlierDays(day = new Date().toISOString().slice(0, 10)) {
+  db.delete(usage).where(sql`${usage.day} < ${day}`).run();
+}
+
 /** Takes one from the allowance, or throws LimitReached with what to do next. */
 export function spend(req: Request, kind: Allowance) {
   const now = new Date();
@@ -102,15 +107,18 @@ export function spend(req: Request, kind: Allowance) {
   const own = signedIn ? `${kind}:${personKey(signedIn)}` : `${kind}:${req.headers["cf-connecting-ip"] ?? req.ip}`;
   const limit = pro ? (PRO_DAILY[kind] ?? DAILY[kind].account) : signedIn ? DAILY[kind].account : DAILY[kind].guest;
   const scopes = [own];
+  // Whether the free accounts' shared allowance for this is gone: a guest is then not told that signing in helps.
+  const freeAccountsFull = ALL_FREE_ACCOUNTS[kind] !== undefined && countFor(day, `${kind}:accounts`) >= ALL_FREE_ACCOUNTS[kind];
 
   if (countFor(day, own) >= limit) {
     let next = `You can ${AGAIN[kind]} ${untilReset(now)}.`;
-    if (kind === "course" && !pro && billingConfigured()) {
-      next = signedIn
-        ? `Pro writes up to ${PRO_DAILY.course} a day: upgrade in Settings, or write more ${untilReset(now)}.`
-        : `Sign in with Google for ${DAILY.course.account} a day, or write more ${untilReset(now)}.`;
-    } else if (!signedIn && kind !== "guest") {
-      next = `Sign in with Google for a larger allowance, or ${AGAIN[kind]} ${untilReset(now)}.`;
+    if (kind === "course" && !pro && billingConfigured() && signedIn) {
+      next = `Pro writes up to ${PRO_DAILY.course} a day: upgrade in Settings, or write more ${untilReset(now)}.`;
+    } else if (!signedIn && kind !== "guest" && !freeAccountsFull) {
+      next =
+        kind === "course" && billingConfigured()
+          ? `Sign in with Google for ${DAILY.course.account} a day, or write more ${untilReset(now)}.`
+          : `Sign in with Google for a larger allowance, or ${AGAIN[kind]} ${untilReset(now)}.`;
     }
     throw new LimitReached(`You've used ${WHAT[kind]}. ${next}`);
   }
@@ -121,23 +129,25 @@ export function spend(req: Request, kind: Allowance) {
       throw new LimitReached(
         kind === "guest"
           ? `Guest access is full for today. Sign in with Google to keep going.`
-          : `Guests have used today's allowance. Sign in with Google to keep going: your account gets its own.`,
+          : freeAccountsFull
+            ? `Guests and free accounts have used ${WHAT[kind]}. You can try again ${untilReset(now)}.`
+            : `Guests have used today's allowance. Sign in with Google to keep going: your account gets its own.`,
       );
     }
     scopes.push(pool);
   } else if (!pro && ALL_FREE_ACCOUNTS[kind] !== undefined) {
-    const pool = `${kind}:accounts`;
-    if (countFor(day, pool) >= ALL_FREE_ACCOUNTS[kind]) {
+    // The person may have used nothing: say whose allowance ran out, and that it was not theirs alone.
+    if (freeAccountsFull) {
       throw new LimitReached(
         billingConfigured()
-          ? `1Lab is at today's limit for free accounts. Pro has its own allowance: upgrade in Settings, or ${AGAIN[kind]} ${untilReset(now)}.`
-          : `1Lab is at today's limit for free accounts. You can ${AGAIN[kind]} ${untilReset(now)}.`,
+          ? `Free accounts together have used ${WHAT[kind]}. Pro isn't part of that limit: upgrade in Settings, or try again ${untilReset(now)}.`
+          : `Free accounts together have used ${WHAT[kind]}. You can try again ${untilReset(now)}.`,
       );
     }
-    scopes.push(pool);
+    scopes.push(`${kind}:accounts`);
   }
 
-  db.delete(usage).where(sql`${usage.day} < ${day}`).run();
+  forgetEarlierDays(day);
   for (const scope of scopes) {
     db.insert(usage)
       .values({ day, scope, count: 1 })

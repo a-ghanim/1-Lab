@@ -288,9 +288,11 @@ export default function CourseView() {
         method: "POST",
         credentials: "include",
       });
-      if (!res.ok) throw new Error("Failed to regenerate module");
+      // The server says why, such as a day's limit being reached: that is what the person reads.
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "Couldn't rewrite this module.");
       return res.json();
     },
+    onError: (error: Error) => toast({ description: error.message, variant: "destructive" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/courses", courseId, "modules"] });
       queryClient.invalidateQueries({ queryKey: ["/api/modules", currentModule?.id, "quizzes"] });
@@ -334,9 +336,10 @@ export default function CourseView() {
   const retryCourse = useMutation({
     mutationFn: async () => {
       const res = await fetch(`/api/courses/${courseId}/retry`, { method: "POST", credentials: "include" });
-      if (!res.ok) throw new Error("Failed to retry course");
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "Couldn't write this course again.");
       return res.json();
     },
+    onError: (error: Error) => toast({ description: error.message, variant: "destructive" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/courses", courseId] });
     },

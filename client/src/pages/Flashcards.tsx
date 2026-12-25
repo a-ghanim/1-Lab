@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Layout } from "@/components/Layout";
+import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { 
@@ -21,6 +22,7 @@ type ViewMode = "due" | "browse";
 export default function Flashcards() {
   const [, navigate] = useLocation();
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [viewMode, setViewMode] = useState<ViewMode>("due");
   const [reviewingCards, setReviewingCards] = useState<Flashcard[]>([]);
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
@@ -91,9 +93,11 @@ export default function Flashcards() {
         method: "POST",
         credentials: "include",
       });
-      if (!res.ok) throw new Error("Failed to generate flashcards");
+      // The server says why, such as a day's limit being reached: that is what the person reads.
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "Couldn't make the flashcards.");
       return res.json();
     },
+    onError: (error: Error) => toast({ description: error.message, variant: "destructive" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/flashcards", selectedModule?.id] });
     },

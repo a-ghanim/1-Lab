@@ -5,6 +5,7 @@ import type { Express } from "express";
 import { createApp } from "./app";
 import { openDatabase } from "./db";
 import { deleteStaleGuests } from "./auth/guest";
+import { forgetEarlierDays } from "./limits";
 
 // The runtime can drop an idle object and build a new one in the same process. The port
 // belongs to the process, so it is bound once here and each new object swaps in its app.
@@ -40,6 +41,8 @@ export class Server extends DurableObject<Env> {
 
   async alarm() {
     await deleteStaleGuests();
+    // The privacy page says a day's counts are deleted the next day, whether or not anyone uses 1Lab then.
+    forgetEarlierDays();
     await this.ctx.storage.setAlarm(Date.now() + DAY);
   }
 }

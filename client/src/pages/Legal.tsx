@@ -4,7 +4,7 @@ import { Logo } from "@/components/Logo";
 
 const UPDATED = "18 December 2026";
 
-function Page({ title, children }: { title: string; children: ReactNode }) {
+function Page({ title, updated = UPDATED, children }: { title: string; updated?: string; children: ReactNode }) {
   useEffect(() => {
     document.title = `${title} · 1Lab`;
   }, [title]);
@@ -17,7 +17,7 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
       </header>
       <main className="mx-auto max-w-2xl page-gutter pb-20 pt-6">
         <h1 className="text-[1.5rem] font-medium tracking-[-0.01em]">{title}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Last updated {UPDATED}</p>
+        <p className="mt-1 text-sm text-muted-foreground">Last updated {updated}</p>
         <div className="mt-8 space-y-6 text-[1rem] leading-relaxed [&_h2]:mt-10 [&_h2]:text-base [&_h2]:font-semibold [&_li]:ml-5 [&_li]:list-disc [&_a]:underline [&_a]:underline-offset-4">
           {children}
         </div>
@@ -32,7 +32,7 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
 
 export function Privacy() {
   return (
-    <Page title="Privacy">
+    <Page title="Privacy" updated="25 December 2026">
       <p>
         1Lab writes courses on topics you choose. This page says what it keeps about you, why, and how to get it or delete it.
       </p>
@@ -52,8 +52,8 @@ export function Privacy() {
           cookies and runs no analytics.
         </li>
         <li>
-          <strong>Counts of use per day</strong>, keyed to your account or, for guests, your network address, to keep the free
-          service within its limits.
+          <strong>Counts of use per day</strong>, kept under a code made from the ID Google gives 1Lab or, for guests, your
+          network address, to keep the free service within its limits. They are deleted the next day.
         </li>
         <li>
           <strong>If you subscribe to Pro:</strong> the state of your subscription (whether it is active, when it renews or ends)
@@ -88,10 +88,12 @@ export function Privacy() {
 
       <h2>Your copy, and deleting it</h2>
       <p>
-        In Settings you can download everything 1Lab holds about you as one file, sign out of every device, and delete your
+        In Settings you can download everything in your account as one file, sign out of every device, and delete your
         account. Deleting removes your account and everything in it from the database straight away, and cancels a Pro
-        subscription first. The count of what you used today stays until tomorrow, without your name or email, so a new
-        account does not start the day's allowance again. Paddle keeps its own payment records, as the law requires.
+        subscription first. One thing stays for a day: the count of what you used today. It is kept under a code made from
+        the ID Google gives 1Lab, without your name or email, so signing in again with the same Google account does not
+        start the day's allowance again. It is deleted the next day. Paddle keeps its own payment records, as the law
+        requires.
       </p>
 
       <h2>Contact</h2>
