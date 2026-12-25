@@ -1,0 +1,17 @@
+# The front page, pricing, the legal pages and shared courses are for everyone. The rest is a learner's own workspace.
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /onboarding
+Disallow: /dashboard
+Disallow: /courses/
+Disallow: /settings
+Disallow: /bookmarks
+Disallow: /achievements
+Disallow: /flashcards
+Disallow: /analytics
+Disallow: /daily-review
+Disallow: /folders
+Disallow: /binder
+
+Sitemap: https://1-lab.pages.dev/sitemap.xml

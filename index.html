@@ -4,16 +4,50 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
-    <title>1Lab</title>
-    <meta property="og:title" content="1Lab - Turn any topic into a classroom" />
-    <meta property="og:description" content="Type any topic. 1Lab writes you a course on it in about a minute." />
+    <title>1Lab: turn any topic into a classroom</title>
+    <meta name="description" content="Type any topic and 1Lab writes you a course on it in about a minute: modules, lessons, worked examples, quizzes and further reading." />
+    <link rel="canonical" href="https://1-lab.pages.dev/" />
+    <script>
+      // Every address is answered with this file, and only the front page is the front page: any other address names itself.
+      (function () {
+        var path = location.pathname;
+        if (path !== "/") document.querySelector('link[rel="canonical"]').href = "https://1-lab.pages.dev" + path;
+      })();
+    </script>
     <meta property="og:type" content="website" />
-    <meta property="og:image" content="/opengraph.png" />
+    <meta property="og:site_name" content="1Lab" />
+    <meta property="og:url" content="https://1-lab.pages.dev/" />
+    <meta property="og:title" content="1Lab: turn any topic into a classroom" />
+    <meta property="og:description" content="Type any topic. 1Lab writes you a course on it in about a minute." />
+    <meta property="og:image" content="https://1-lab.pages.dev/opengraph.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="1Lab. What do you want to learn about origami? Type any topic. Get a whole course in about a minute. Beside the words, a paper elephant and a paper crane." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:site" content="@onebreathlab" />
-    <meta name="twitter:title" content="1Lab - Turn any topic into a classroom" />
+    <meta name="twitter:title" content="1Lab: turn any topic into a classroom" />
     <meta name="twitter:description" content="Type any topic. 1Lab writes you a course on it in about a minute." />
-    <meta name="twitter:image" content="/opengraph.png" />
+    <meta name="twitter:image" content="https://1-lab.pages.dev/opengraph.png" />
+    <meta name="twitter:image:alt" content="1Lab. What do you want to learn about origami? Type any topic. Get a whole course in about a minute. Beside the words, a paper elephant and a paper crane." />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "1Lab",
+        "url": "https://1-lab.pages.dev/",
+        "description": "Type any topic and 1Lab writes you a course on it in about a minute: modules, lessons, worked examples, quizzes and further reading.",
+        "applicationCategory": "EducationalApplication",
+        "operatingSystem": "Any",
+        "image": "https://1-lab.pages.dev/opengraph.png",
+        "author": {
+          "@type": "Person",
+          "@id": "https://abdou-ghanim.pages.dev/#person",
+          "name": "Abdou Ghanim",
+          "url": "https://abdou-ghanim.pages.dev/"
+        }
+      }
+    </script>
 
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png" />
