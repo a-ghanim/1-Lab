@@ -1,13 +1,18 @@
+import { createHash } from "node:crypto";
 import type { Request } from "express";
-import { sql } from "drizzle-orm";
-import { usage, users } from "@shared/schema";
+import { asc, eq, sql } from "drizzle-orm";
+import { authIdentities, usage, users } from "@shared/schema";
 import { db } from "./db";
 import { billingConfigured } from "./billing";
 
 /**
- * Daily allowances. Each signed-in account has its own, and one account never uses up another's.
+ * Daily allowances. Each signed-in person has their own, counted by how they sign in, so deleting
+ * the account and signing in again does not start a fresh one.
  * Guests need no account, so they count by network address (people on one network share it), and
  * all guests together draw from one site-wide pool, so opening guest sessions can't run up the bill.
+ * Free accounts together draw from a pool of their own for the calls that cost money, so new
+ * accounts can't run it up either. Pro is outside that pool: a paying person is never turned away
+ * by what the free accounts used.
  * Reading courses and answering quizzes never counts.
  */
 const DAILY = {
@@ -17,6 +22,14 @@ const DAILY = {
   guest: { account: 30, guest: 30, allGuests: 300 },
   write: { account: 400, guest: 200, allGuests: 5000 },
 } as const;
+
+// All free accounts together, a day. Only what calls a model: saving is never pooled, so one
+// person cannot stop everybody else's notes. A course costs about $0.15, so this is about $9 a day.
+const ALL_FREE_ACCOUNTS: Partial<Record<keyof typeof DAILY, number>> = {
+  course: 60,
+  module: 150,
+  quick: 1500,
+};
 
 // What Pro pays for: a larger allowance.
 const PRO_DAILY: Partial<Record<keyof typeof DAILY, number>> = {
@@ -62,6 +75,21 @@ function countFor(day: string, scope: string): number {
   return row?.count ?? 0;
 }
 
+/**
+ * Who a signed-in person is across accounts: their first sign-in identity, hashed, so the day's
+ * count outlives a deleted account without keeping anything that names them.
+ */
+function personKey(userId: string): string {
+  const identity = db
+    .select({ provider: authIdentities.provider, subject: authIdentities.subject })
+    .from(authIdentities)
+    .where(eq(authIdentities.userId, userId))
+    .orderBy(asc(authIdentities.createdAt), asc(authIdentities.id))
+    .get();
+  if (!identity) return `user:${userId}`;
+  return `person:${createHash("sha256").update(`${identity.provider}:${identity.subject}`).digest("hex").slice(0, 32)}`;
+}
+
 /** Takes one from the allowance, or throws LimitReached with what to do next. */
 export function spend(req: Request, kind: Allowance) {
   const now = new Date();
@@ -71,7 +99,7 @@ export function spend(req: Request, kind: Allowance) {
   // The plan is read from the database, not the session: the Paddle webhook can change it at any time.
   const pro = !!signedIn && db.select({ plan: users.plan }).from(users).where(sql`${users.id} = ${signedIn}`).get()?.plan === "pro";
 
-  const own = signedIn ? `${kind}:user:${signedIn}` : `${kind}:${req.headers["cf-connecting-ip"] ?? req.ip}`;
+  const own = signedIn ? `${kind}:${personKey(signedIn)}` : `${kind}:${req.headers["cf-connecting-ip"] ?? req.ip}`;
   const limit = pro ? (PRO_DAILY[kind] ?? DAILY[kind].account) : signedIn ? DAILY[kind].account : DAILY[kind].guest;
   const scopes = [own];
 
@@ -94,6 +122,16 @@ export function spend(req: Request, kind: Allowance) {
         kind === "guest"
           ? `Guest access is full for today. Sign in with Google to keep going.`
           : `Guests have used today's allowance. Sign in with Google to keep going: your account gets its own.`,
+      );
+    }
+    scopes.push(pool);
+  } else if (!pro && ALL_FREE_ACCOUNTS[kind] !== undefined) {
+    const pool = `${kind}:accounts`;
+    if (countFor(day, pool) >= ALL_FREE_ACCOUNTS[kind]) {
+      throw new LimitReached(
+        billingConfigured()
+          ? `1Lab is at today's limit for free accounts. Pro has its own allowance: upgrade in Settings, or ${AGAIN[kind]} ${untilReset(now)}.`
+          : `1Lab is at today's limit for free accounts. You can ${AGAIN[kind]} ${untilReset(now)}.`,
       );
     }
     scopes.push(pool);

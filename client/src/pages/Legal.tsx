@@ -90,7 +90,8 @@ export function Privacy() {
       <p>
         In Settings you can download everything 1Lab holds about you as one file, sign out of every device, and delete your
         account. Deleting removes your account and everything in it from the database straight away, and cancels a Pro
-        subscription first. Paddle keeps its own payment records, as the law requires.
+        subscription first. The count of what you used today stays until tomorrow, without your name or email, so a new
+        account does not start the day's allowance again. Paddle keeps its own payment records, as the law requires.
       </p>
 
       <h2>Contact</h2>
