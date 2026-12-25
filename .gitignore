@@ -27,6 +27,7 @@ pnpm-debug.log*
 
 # Local app artifacts
 .wrangler/
+.cloudflare/
 *.tar.gz
 attached_assets/
 archive/

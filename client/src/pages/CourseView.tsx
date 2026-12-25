@@ -3,6 +3,7 @@ import { useRoute, useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
+import { whyNot } from "@/lib/queryClient";
 import { Layout } from "@/components/Layout";
 import { FocusTimer } from "@/components/FocusTimer";
 import { CoursePanel } from "@/components/CoursePanel";
@@ -287,9 +288,17 @@ export default function CourseView() {
       const res = await fetch(`/api/modules/${moduleId}/regenerate`, {
         method: "POST",
         credentials: "include",
-      });
-      if (!res.ok) throw new Error("Failed to regenerate module");
+      }).catch(() => null);
+      if (!res?.ok) {
+        const error = new Error(await whyNot(res, "Couldn't rewrite this module. Try again."));
+        throw Object.assign(error, { onThePage: res?.status === 500 });
+      }
       return res.json();
+    },
+    onError: (error: Error & { onThePage?: boolean }) => {
+      // A rewrite that failed while it was being written is saved on the module, and the page says so there.
+      queryClient.invalidateQueries({ queryKey: ["/api/courses", courseId, "modules"] });
+      if (!error.onThePage) toast({ description: error.message, variant: "destructive" });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/courses", courseId, "modules"] });
@@ -333,10 +342,11 @@ export default function CourseView() {
 
   const retryCourse = useMutation({
     mutationFn: async () => {
-      const res = await fetch(`/api/courses/${courseId}/retry`, { method: "POST", credentials: "include" });
-      if (!res.ok) throw new Error("Failed to retry course");
+      const res = await fetch(`/api/courses/${courseId}/retry`, { method: "POST", credentials: "include" }).catch(() => null);
+      if (!res?.ok) throw new Error(await whyNot(res, "Couldn't write this course. Try again."));
       return res.json();
     },
+    onError: (error: Error) => toast({ description: error.message, variant: "destructive" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/courses", courseId] });
     },
