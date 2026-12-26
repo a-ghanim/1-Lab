@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { refusalToast } from "@/lib/refusal-toast";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -258,7 +259,7 @@ export default function Dashboard() {
       
       if (!response.ok) {
         const error = await response.json();
-        throw new Error(error.error || "Failed to generate course");
+        throw Object.assign(new Error(error.error || "Failed to generate course"), { limit: response.status === 429 });
       }
       
       const reader = response.body?.getReader();
@@ -295,16 +296,13 @@ export default function Dashboard() {
               navigate(`/courses/${event.course.id}?streaming=true`);
               return;
             } else if (event.type === "error") {
-              throw new Error(event.message);
+              throw Object.assign(new Error(event.message), { limit: event.limit === true });
             }
           }
         }
       }
     } catch (error: any) {
-      toast({ 
-        description: error.message || "Failed to generate course", 
-        variant: "destructive" 
-      });
+      refusalToast(error.message || "Failed to generate course", error.limit === true);
       setIsGenerating(false);
       setGenerationStep("");
     }

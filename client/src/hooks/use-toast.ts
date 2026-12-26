@@ -73,11 +73,18 @@ const addToRemoveQueue = (toastId: string) => {
 
 export const reducer = (state: State, action: Action): State => {
   switch (action.type) {
-    case "ADD_TOAST":
+    case "ADD_TOAST": {
+      // A toast that waits to be closed (a refusal) is not pushed out by a later confirmation, only by another one.
+      const waiting =
+        action.toast.duration === Infinity
+          ? []
+          : state.toasts.filter((t) => t.duration === Infinity && t.open !== false)
+      const others = state.toasts.filter((t) => !waiting.includes(t))
       return {
         ...state,
-        toasts: [action.toast, ...state.toasts].slice(0, TOAST_LIMIT),
+        toasts: [...[action.toast, ...others].slice(0, TOAST_LIMIT), ...waiting],
       }
+    }
 
     case "UPDATE_TOAST":
       return {

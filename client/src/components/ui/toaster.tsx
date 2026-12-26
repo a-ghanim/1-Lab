@@ -23,7 +23,11 @@ export function Toaster() {
               )}
             </div>
             {action}
-            <ToastClose />
+            <ToastClose
+              aria-label="Close"
+              // A toast that waits to be closed shows how: not only on hover or focus.
+              className={props.duration === Infinity ? "opacity-100 group-[.destructive]:text-destructive-foreground" : undefined}
+            />
           </Toast>
         )
       })}
