@@ -2,6 +2,7 @@ import express, { type Express, type Request, type Response } from "express";
 import { and, eq } from "drizzle-orm";
 import { users } from "@shared/models/auth";
 import { billingEvents, subscriptions } from "@shared/models/billing";
+import { SUPPORT } from "@shared/refusals";
 import { db } from "../db";
 import { isAuthenticated, type SessionUser } from "../auth/oidcAuth";
 
@@ -263,17 +264,22 @@ export function registerBillingRoutes(app: Express) {
     const user = db.select().from(users).where(eq(users.id, userId(req))).get();
     if (!user) return res.status(401).json({ error: "Unauthorized" });
     if (user.isGuest) return res.status(403).json({ error: "Sign in with Google before upgrading." });
-    if (!user.email) return res.status(403).json({ error: "Pro needs an account with an email address." });
+    if (!user.email) {
+      return res.status(403).json({ error: `Pro needs an account with an email address, and this one has none. Email ${SUPPORT} and we'll help.` });
+    }
     if (user.plan === PAID_PLAN) return res.status(409).json({ error: "You already have Pro." });
     try {
       const customer = await customerFor(user);
       // Paddle's webhook can lag the payment by a few seconds; ask Paddle itself before selling Pro twice.
-      const open = await paddle<{ status: string }[]>(
+      const open = await paddle<{ id: string; status: string }[]>(
         "GET",
         `/subscriptions?customer_id=${customer}&status=active,trialing,past_due,paused`,
       );
-      if (open.some((s) => s.status === "paused")) {
-        return res.status(409).json({ error: "Your Pro is paused, so checkout didn't open. Email us to turn it back on." });
+      const paused = open.find((s) => s.status === "paused");
+      if (paused) {
+        // Settings may not have heard yet: write it down now, so Plan shows the pause when it asks again.
+        await syncSubscription(paused.id).catch((error) => console.error("Couldn't record the paused subscription:", error));
+        return res.status(409).json({ error: `Your Pro is paused, so checkout didn't open. To turn it back on, email ${SUPPORT}.` });
       }
       if (open.length) {
         return res.status(409).json({ error: "You already have Pro. It can take a minute to show here." });

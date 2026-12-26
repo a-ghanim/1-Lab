@@ -1,6 +1,6 @@
 import express, { type Request, type Response, type NextFunction } from "express";
 import { registerRoutes } from "./routes";
-import { spend } from "./limits";
+import { LimitReached, spend } from "./limits";
 import { registerAuthRoutes, setupAuth } from "./auth";
 import { registerBillingRoutes, registerBillingWebhook } from "./billing";
 
@@ -38,7 +38,9 @@ export async function createApp() {
     console.error("Unhandled error:", err);
     if (res.headersSent) return next(err);
     const status = err.status || err.statusCode || 500;
-    res.status(status).json({ error: status < 500 ? err.message : "Something went wrong" });
+    // A day's limit says so, with what the person can do: the client keeps it on screen. Other 429s don't.
+    const limit = err instanceof LimitReached && { limit: true, action: err.action };
+    res.status(status).json({ error: status < 500 ? err.message : "Something went wrong", ...limit });
   });
 
   return app;

@@ -615,7 +615,8 @@ export async function registerRoutes(app: Express) {
     } catch (error: any) {
       if (!(error instanceof LimitReached)) console.error("Streaming course generation error:", error);
       // The stream has already answered 200, so a day's limit says so here.
-      sendEvent('error', { message: error.message || 'Generation failed', limit: error instanceof LimitReached });
+      const limit = error instanceof LimitReached && { limit: true, action: error.action };
+      sendEvent('error', { message: error.message || 'Generation failed', ...limit });
     }
     res.end();
   });
