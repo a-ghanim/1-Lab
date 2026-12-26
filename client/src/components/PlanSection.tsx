@@ -13,6 +13,8 @@ export interface Billing {
     clientToken: string;
     environment: "sandbox" | "production";
   } | null;
+  /** For a free account: whether Pro can be bought, has to be turned back on, or has no email to be sold to. */
+  toPro?: "open" | "paused" | "closed" | null;
   subscription: {
     status: string;
     currentPeriodEnd: string | null;
@@ -26,6 +28,7 @@ const dateFmt = new Intl.DateTimeFormat("en", {
   year: "numeric",
 });
 const SUPPORT = "1lab-support@googlegroups.com";
+const FREE_ALLOWANCE = "Up to 3 courses a day. Free accounts also share a daily limit.";
 
 function amount(p: NonNullable<Billing["price"]>) {
   return new Intl.NumberFormat("en", {
@@ -334,10 +337,32 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
           {busy ? "Opening Paddle…" : "Manage billing"}
         </Button>
       );
+    } else if (billing.configured && billing.toPro === "paused") {
+      // Checkout refuses a second subscription, and Paddle's billing page can't turn a paused one back on.
+      label = "Pro · Paused";
+      detail = (
+        <>
+          You're on Free while Pro is paused. {FREE_ALLOWANCE}
+          <span className="mt-2 block">
+            To turn Pro back on, email{" "}
+            <a href={`mailto:${SUPPORT}`} className={`${link} whitespace-nowrap`}>
+              {SUPPORT}
+            </a>
+            .
+          </span>
+        </>
+      );
+      action = (
+        <Button ref={actionRef} variant="outline" onClick={() => go("portal")} disabled={busy}>
+          {busy ? "Opening Paddle…" : "Manage billing"}
+        </Button>
+      );
+    } else if (billing.configured && billing.toPro === "closed") {
+      detail = `${FREE_ALLOWANCE} Pro needs an account with an email address, and this one has none.`;
     } else if (billing.available && billing.price) {
       detail = (
         <>
-          Up to 3 courses a day.
+          {FREE_ALLOWANCE}
           <span id={pitchId} className="block">
             <span className="mt-2 block">
               Pro writes up to 5 courses a day, with more module rewrites and AI answers.
@@ -372,14 +397,14 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
         </Button>
       );
     } else if (billing.configured) {
-      detail = "Up to 3 courses a day. Couldn't load Pro's price just now.";
+      detail = `${FREE_ALLOWANCE} Couldn't load Pro's price just now.`;
       action = (
         <Button ref={actionRef} variant="outline" onClick={() => refetch()} disabled={isFetching}>
           {isFetching ? "Trying…" : "Try again"}
         </Button>
       );
     } else {
-      detail = "Up to 3 courses a day. Pro isn't open yet.";
+      detail = `${FREE_ALLOWANCE} Pro isn't open yet.`;
     }
 
     body = (
