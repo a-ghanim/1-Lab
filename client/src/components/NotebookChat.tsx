@@ -4,6 +4,9 @@ import { Link } from "wouter";
 import ReactMarkdown from "react-markdown";
 import { ArrowDown, ArrowUp, ArrowUpRight, Check, Copy, RotateCcw, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { signInWithGoogle } from "@/hooks/use-auth";
+import { PLAN_LINK, chatRefusals, type TurnedAway } from "@/lib/refusal-toast";
+import type { RefusalAction } from "@shared/refusals";
 
 export interface ChatMessage {
   id: string;
@@ -16,10 +19,33 @@ export interface ChatMessage {
 const STOPPED_MARK = "\n\n[stopped]";
 
 /**
- * What is in each course's question box. Closing the panel unmounts the chat, so it is held here: for this visit
- * only, until it is sent or the person clears it.
+ * What is in each course's question box, until it is sent or the person clears it. It is kept in sessionStorage, so
+ * closing the panel, reloading the page or signing in again in this tab doesn't lose it. The Map covers blocked storage.
  */
 const drafts = new Map<string, string>();
+const draftKey = (notebookId: string) => `1lab:chat-draft:${notebookId}`;
+
+function readDraft(notebookId: string) {
+  try {
+    return drafts.get(notebookId) ?? sessionStorage.getItem(draftKey(notebookId)) ?? "";
+  } catch {
+    return drafts.get(notebookId) ?? "";
+  }
+}
+
+function writeDraft(notebookId: string, value: string) {
+  if (value) drafts.set(notebookId, value);
+  else drafts.delete(notebookId);
+  try {
+    if (value) sessionStorage.setItem(draftKey(notebookId), value);
+    else sessionStorage.removeItem(draftKey(notebookId));
+  } catch {
+    // Storage blocked or full: the draft lasts for this visit only.
+  }
+}
+
+/** Whether a draft is this question, or has it on its own line above something newer. */
+const holds = (draft: string, question: string) => draft === question || draft.startsWith(`${question}\n`);
 
 /**
  * The question being answered now, or the last one that stopped or failed.
@@ -30,7 +56,7 @@ type Pending = { question: string; base: number } & (
   | { state: "thinking" }
   | { state: "writing"; text: string }
   | { state: "stopped"; text: string; note: string }
-  | { state: "error"; text: string; error: string; canRetry: boolean }
+  | { state: "error"; text: string; error: string; canRetry: boolean; action?: RefusalAction }
 );
 
 interface NotebookChatProps {
@@ -77,11 +103,11 @@ function starters(moduleTitle: string | undefined, hasNextModule: boolean | unde
   ];
 }
 
-function failure(status: number, message: string) {
+function failure(status: number, message: string, from: { limit?: boolean; action?: RefusalAction }) {
   if (!navigator.onLine) return { error: "You're offline. Check your connection and try again.", canRetry: true };
   if (status === 401) return { error: "Your session ended. Reload the page to sign in again.", canRetry: false };
-  // The daily allowance: trying again today can't work.
-  if (status === 429) return { error: message, canRetry: false };
+  // A day's allowance: trying again today can't work. The per-minute limit, also a 429, is not marked as one.
+  if (from.limit) return { error: message, canRetry: false, action: from.action };
   return { error: message, canRetry: true };
 }
 
@@ -99,11 +125,18 @@ export function NotebookChat({
 }: NotebookChatProps) {
   const queryClient = useQueryClient();
   const inputId = useId();
-  const [input, setDraft] = useState(() => drafts.get(notebookId) ?? "");
+  const [input, setDraft] = useState(() => readDraft(notebookId));
+  const [refusal, showRefusal] = useState(() => chatRefusals.get(notebookId) ?? null);
+  const setRefusal = (value: TurnedAway | null) => {
+    if (value) chatRefusals.set(notebookId, value);
+    else chatRefusals.delete(notebookId);
+    showRefusal(value);
+  };
   const setInput = (value: string) => {
-    if (value) drafts.set(notebookId, value);
-    else drafts.delete(notebookId);
+    writeDraft(notebookId, value);
     setDraft(value);
+    // Cleared by hand or sent: the reason it was turned away goes with it.
+    if (!value) setRefusal(null);
   };
   const [pending, setPending] = useState<Pending | null>(null);
   const [status, setStatus] = useState("");
@@ -120,14 +153,15 @@ export function NotebookChat({
   useEffect(() => onBusyChange?.(busy), [busy, onBusyChange]);
 
   // Closing the panel stops the answer; the server keeps what was written, marked as stopped.
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => () => abortRef.current?.abort("closed"), []);
 
   // A cleared conversation takes a stopped or failed answer with it.
   useEffect(() => {
     if (messages.length === 0 && pending && !busy) setPending(null);
   }, [messages.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: chatKey(notebookId) });
+  // "all": a panel closed while it was asking still has to learn what the server kept.
+  const refresh = () => queryClient.invalidateQueries({ queryKey: chatKey(notebookId), refetchType: "all" });
 
   const ask = async (question: string, retry = false) => {
     if (abortRef.current) return;
@@ -135,6 +169,7 @@ export function NotebookChat({
     abortRef.current = controller;
     const base = (queryClient.getQueryData<ChatMessage[]>(chatKey(notebookId)) ?? messages).length;
     setPending({ state: "thinking", question, base });
+    setRefusal(null);
     following.current = true;
     setStatus("Writing an answer…");
     setAtBottom(true);
@@ -150,11 +185,15 @@ export function NotebookChat({
       });
       if (!res.ok || !res.body) {
         const body = await res.json().catch(() => ({}));
-        throw Object.assign(new Error(body.error || "The answer could not be written."), { status: res.status });
+        throw Object.assign(new Error(body.error || "The answer could not be written."), {
+          status: res.status,
+          limit: body.limit === true,
+          action: body.action,
+        });
       }
       // The server has it now (it saves the question first), so the box lets go of its copy.
       accepted = true;
-      if (drafts.get(notebookId) === question) setInput("");
+      if (readDraft(notebookId) === question) setInput("");
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
@@ -184,12 +223,23 @@ export function NotebookChat({
       setStatus("Answer ready.");
     } catch (error: any) {
       await refresh();
-      // Turned away before the server kept it: the question goes back in the box, unless something else is there.
       const saved = (queryClient.getQueryData<ChatMessage[]>(chatKey(notebookId)) ?? []).slice(base);
-      if (!accepted && !retry && !drafts.has(notebookId) && !saved.some((m) => m.role === "user" && m.content === question)) {
-        setInput(question);
+      const stopped = controller.signal.aborted;
+      const why = stopped
+        ? { error: "Stopped before the answer began.", canRetry: true }
+        : failure(error.status ?? 0, error.message, error);
+      // Turned away before the server kept it: the question goes back in the box, above anything typed since, and
+      // the reason waits with it there instead of under a bubble that looks sent.
+      if (!accepted && !retry && !saved.some((m) => m.role === "user" && m.content === question)) {
+        const now = readDraft(notebookId);
+        if (!holds(now, question)) setInput(now ? `${question}\n${now}` : question);
+        // Closing the panel is not a refusal: the question just waits in the box.
+        if (controller.signal.reason !== "closed") setRefusal({ question, ...why });
+        setPending(null);
+        setStatus(stopped ? "Stopped." : `Couldn't answer. ${why.error}`);
+        return;
       }
-      if (controller.signal.aborted) {
+      if (stopped) {
         // The server saves a stopped answer a moment after the connection closes; wait for it,
         // so the next question can't push it out of the thread.
         if (text) {
@@ -203,13 +253,12 @@ export function NotebookChat({
         setPending(
           text
             ? { state: "stopped", question, base, text, note: "Stopped" }
-            : { state: "error", question, base, text, error: "Stopped before the answer began.", canRetry: true },
+            : { state: "error", question, base, text, ...why },
         );
         setStatus("Stopped.");
       } else {
-        const { error: message, canRetry } = failure(error.status ?? 0, error.message);
-        setPending({ state: "error", question, base, text, error: message, canRetry });
-        setStatus(`Couldn't answer. ${message}`);
+        setPending({ state: "error", question, base, text, ...why });
+        setStatus(`Couldn't answer. ${why.error}`);
       }
     } finally {
       abortRef.current = null;
@@ -239,6 +288,12 @@ export function NotebookChat({
     }
   }, [messages, pending, atBottom, isLoading]);
 
+  // The refusal box takes height from the thread: keep the thread's end in sight.
+  useLayoutEffect(() => {
+    const thread = threadRef.current;
+    if (thread && refusal && atBottom) thread.scrollTop = thread.scrollHeight;
+  }, [refusal]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const textarea = inputRef.current;
     if (!textarea) return;
@@ -249,9 +304,18 @@ export function NotebookChat({
   const submit = (question = input) => {
     const text = question.trim();
     if (!text || busy || !moduleReady) return;
-    setInput("");
+    // A starter question leaves whatever is in the box where it is.
+    if (question === input) setInput("");
     inputRef.current?.focus();
     ask(text);
+  };
+
+  const askAgain = ({ question }: TurnedAway) => {
+    // As Send does: the box lets go of the question, and gets it back if it is turned away again.
+    const now = readDraft(notebookId);
+    if (holds(now, question)) setInput(now.slice(question.length).replace(/^\n/, ""));
+    inputRef.current?.focus();
+    ask(question);
   };
 
   const empty = !isLoading && messages.length === 0 && !pending;
@@ -349,25 +413,17 @@ export function NotebookChat({
                     {pending.text && <Answer text={pending.text} note="Unfinished" />}
                     {/* Read out by the status line above, so this is not a second alert. */}
                     <Notice text={pending.error} title="Couldn't answer.">
-                      {pending.error.includes("Settings") && (
-                        <Button asChild variant="outline" size="sm" className="h-8 px-2.5">
-                          <Link href="/settings">Settings</Link>
-                        </Button>
-                      )}
-                      {pending.canRetry && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-8 gap-1.5 px-2.5"
-                          onClick={() => {
-                            inputRef.current?.focus();
-                            ask(pending.question, questionSaved);
-                          }}
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
-                          Try again
-                        </Button>
-                      )}
+                      <NextSteps
+                        action={pending.action}
+                        retry={
+                          pending.canRetry
+                            ? () => {
+                                inputRef.current?.focus();
+                                ask(pending.question, questionSaved);
+                              }
+                            : undefined
+                        }
+                      />
                     </Notice>
                   </>
                 )}
@@ -391,6 +447,14 @@ export function NotebookChat({
             <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.5} />
             Latest
           </Button>
+        )}
+        {refusal && !busy && (
+          <div className="mb-2">
+            {/* Read out by the status line above when it lands, so this is not a second alert. */}
+            <Notice text={refusal.error} title="Couldn't answer.">
+              <NextSteps action={refusal.action} retry={refusal.canRetry ? () => askAgain(refusal) : undefined} />
+            </Notice>
+          </div>
         )}
         <form
           onSubmit={(e) => {
@@ -482,6 +546,31 @@ function Notice({ text, title, children }: { text: string; title?: string; child
         <span className="text-muted-foreground">{text}</span>
       </p>
       {children}
+    </div>
+  );
+}
+
+/** What a failed answer offers: the one thing the server says can be done, and another try where one can work. */
+function NextSteps({ action, retry }: { action?: RefusalAction; retry?: () => void }) {
+  if (!action && !retry) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {action === "plan" && (
+        <Button asChild variant="outline" size="sm" className="h-8 px-2.5">
+          <Link href={PLAN_LINK}>See Plan</Link>
+        </Button>
+      )}
+      {action === "signin" && (
+        <Button type="button" variant="outline" size="sm" className="h-8 px-2.5" onClick={signInWithGoogle}>
+          Sign in
+        </Button>
+      )}
+      {retry && (
+        <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 px-2.5" onClick={retry}>
+          <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
+          Try again
+        </Button>
+      )}
     </div>
   );
 }

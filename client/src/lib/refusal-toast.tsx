@@ -8,6 +8,17 @@ import type { RefusalAction } from "@shared/refusals";
 /** The Plan part of Settings, which is brought into view when the address ends like this. */
 export const PLAN_LINK = "/settings#settings-plan";
 
+/** A chat question turned away before the server kept it: why, and what can be done about it. */
+export interface TurnedAway {
+  question: string;
+  error: string;
+  canRetry: boolean;
+  action?: RefusalAction;
+}
+
+/** By course, until the question is sent or cleared. For this visit only: after a reload the reason may not be true. */
+export const chatRefusals = new Map<string, TurnedAway>();
+
 let closeWaiting: (() => void) | undefined;
 
 /** Closes the limit refusal that is waiting, if there is one: for when it has stopped being true. */
