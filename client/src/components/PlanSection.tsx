@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Row } from "@/components/SettingsRow";
+import { chatRefusals, dismissRefusal } from "@/lib/refusal-toast";
+import { SUPPORT } from "@shared/refusals";
 
 export interface Billing {
   plan: string;
@@ -13,6 +15,8 @@ export interface Billing {
     clientToken: string;
     environment: "sandbox" | "production";
   } | null;
+  /** For a free account: whether Pro can be bought, has to be turned back on, or has no email to be sold to. */
+  toPro?: "open" | "paused" | "closed" | null;
   subscription: {
     status: string;
     currentPeriodEnd: string | null;
@@ -25,7 +29,8 @@ const dateFmt = new Intl.DateTimeFormat("en", {
   month: "long",
   year: "numeric",
 });
-const SUPPORT = "1lab-support@googlegroups.com";
+const FREE_ALLOWANCE =
+  "Up to 3 courses a day. All free accounts share a daily total, so on a busy day it can run out sooner.";
 
 function amount(p: NonNullable<Billing["price"]>) {
   return new Intl.NumberFormat("en", {
@@ -95,7 +100,7 @@ export async function openBilling(kind: "checkout" | "portal", config?: Billing[
     credentials: "include",
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || "Couldn't open billing. Try again.");
+  if (!res.ok) throw Object.assign(new Error(body.error || "Couldn't open billing. Try again."), { status: res.status });
   if (kind === "portal") {
     window.location.href = body.url;
     return;
@@ -124,6 +129,34 @@ function markPending() {
 
 const link = "underline underline-offset-4 hover:text-foreground";
 
+const supportLink = (
+  <a href={`mailto:${SUPPORT}`} className="whitespace-nowrap underline underline-offset-4 hover:text-foreground">
+    {SUPPORT}
+  </a>
+);
+
+/** A sentence from the server, with the address in it made a link. */
+function withSupportLink(message: string) {
+  const [before, after] = message.split(SUPPORT);
+  return after === undefined ? (
+    message
+  ) : (
+    <>
+      {before}
+      {supportLink}
+      {after}
+    </>
+  );
+}
+
+// Focus first, then jump (no smooth scroll: a page that has just loaded has nothing to animate from, and focus would
+// cancel it). `above` leaves room for the sticky header and whatever should stay in view over the element.
+function bringIntoView(el: HTMLElement, above: number) {
+  el.focus({ preventScroll: true });
+  const top = el.getBoundingClientRect().top + window.scrollY - above;
+  window.scrollTo({ top: Math.max(0, top), behavior: "instant" });
+}
+
 /**
  * The Plan group in Settings. `returned` is what Paddle sent the person back with: after a payment
  * the plan changes only when Paddle's webhook arrives, so this waits for it and says so.
@@ -132,7 +165,7 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
   const { data: billing, isLoading, isError, refetch, isFetching } = useBilling();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; status?: number } | null>(null);
   const [closedUnpaid, setClosedUnpaid] = useState(returned === "cancelled");
   const [waited, setWaited] = useState(0);
   const [pending, setPending] = useState(() => {
@@ -148,7 +181,11 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
   const confirming = waiting && waited < 10;
 
   useEffect(() => {
-    if (pro) sessionStorage.removeItem(PENDING_KEY);
+    if (!pro) return;
+    sessionStorage.removeItem(PENDING_KEY);
+    // A refusal that was waiting was said to a free account.
+    dismissRefusal();
+    chatRefusals.clear();
   }, [pro]);
 
   // While waiting, ask again every two seconds (for up to 20 s) until the webhook has made it Pro.
@@ -167,17 +204,27 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
   useEffect(() => {
     if (announced.current || !returned || !billing || !noticeRef.current) return;
     const el = noticeRef.current;
-    // After layout settles: the rest of Settings is still rendering in the same tick. Focus first, then jump
-    // (no smooth scroll: a page that has just loaded has nothing to animate from, and focus would cancel it).
+    // After layout settles: the rest of Settings is still rendering in the same tick.
     const t = setTimeout(() => {
       announced.current = true;
-      el.focus({ preventScroll: true });
       // Leave room for the sticky header and the group's heading above the notice.
-      const top = el.getBoundingClientRect().top + window.scrollY - 120;
-      window.scrollTo({ top: Math.max(0, top), behavior: "instant" });
+      bringIntoView(el, 120);
     }, 100);
     return () => clearTimeout(t);
   }, [returned, billing]);
+
+  // "See Plan" on a refusal lands on the Plan heading, once what is under it has loaded.
+  const landed = useRef(false);
+  useEffect(() => {
+    if (landed.current || returned || isLoading || window.location.hash !== "#settings-plan") return;
+    const t = setTimeout(() => {
+      const heading = document.getElementById("settings-plan");
+      if (!heading) return;
+      landed.current = true;
+      bringIntoView(heading, 80);
+    }, 100);
+    return () => clearTimeout(t);
+  }, [returned, isLoading]);
 
   const restoreFocus = () => requestAnimationFrame(() => actionRef.current?.focus());
 
@@ -201,7 +248,10 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
       await openBilling(kind, billing?.checkout);
       // The portal leaves the page; the checkout stays open over it until paid or closed.
     } catch (e) {
-      setError((e as Error).message);
+      const { message, status } = e as Error & { status?: number };
+      setError({ message, status });
+      // Checkout may know something the page doesn't yet, such as a paused subscription.
+      if (status === 409) queryClient.invalidateQueries({ queryKey: ["/api/billing"] });
       setBusy(false);
       restoreFocus();
     }
@@ -334,10 +384,34 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
           {busy ? "Opening Paddle…" : "Manage billing"}
         </Button>
       );
+    } else if (billing.configured && billing.toPro === "paused") {
+      // Checkout refuses a second subscription, and Paddle's billing page can't turn a paused one back on.
+      label = "Pro · Paused";
+      detail = (
+        <>
+          To turn Pro back on, email {supportLink}.
+          <span className="mt-1 block">Invoices and cancelling are in Manage billing, {onPaddle}.</span>
+          <span className="mt-2 block">You're on Free while Pro is paused. {FREE_ALLOWANCE}</span>
+        </>
+      );
+      action = (
+        <Button ref={actionRef} variant="outline" onClick={() => go("portal")} disabled={busy}>
+          {busy ? "Opening Paddle…" : "Manage billing"}
+        </Button>
+      );
+    } else if (billing.configured && billing.toPro === "closed") {
+      detail = (
+        <>
+          {FREE_ALLOWANCE}
+          <span className="mt-2 block">
+            Pro needs an account with an email address, and this one has none. Email {supportLink} and we'll help.
+          </span>
+        </>
+      );
     } else if (billing.available && billing.price) {
       detail = (
         <>
-          Up to 3 courses a day.
+          {FREE_ALLOWANCE}
           <span id={pitchId} className="block">
             <span className="mt-2 block">
               Pro writes up to 5 courses a day, with more module rewrites and AI answers.
@@ -372,14 +446,14 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
         </Button>
       );
     } else if (billing.configured) {
-      detail = "Up to 3 courses a day. Couldn't load Pro's price just now.";
+      detail = `${FREE_ALLOWANCE} Couldn't load Pro's price just now.`;
       action = (
         <Button ref={actionRef} variant="outline" onClick={() => refetch()} disabled={isFetching}>
           {isFetching ? "Trying…" : "Try again"}
         </Button>
       );
     } else {
-      detail = "Up to 3 courses a day. Pro isn't open yet.";
+      detail = `${FREE_ALLOWANCE} Pro isn't open yet.`;
     }
 
     body = (
@@ -387,13 +461,12 @@ export function PlanSection({ returned }: { returned: "success" | "cancelled" | 
         <Row label={label} detail={detail}>
           {action}
         </Row>
-        {error && (
+        {/* Once the paused row is showing, it says the same thing in full. */}
+        {error && !(error.status === 409 && billing.toPro === "paused") && (
           <p role="alert" className="-mt-1 pb-4 text-sm text-destructive">
-            {error} If it keeps happening, email{" "}
-            <a href={`mailto:${SUPPORT}`} className="whitespace-nowrap underline underline-offset-4">
-              {SUPPORT}
-            </a>
-            .
+            {withSupportLink(error.message)}
+            {/* A message that already gives the address is a settled state, not a passing fault. */}
+            {!error.message.includes(SUPPORT) && <> If it keeps happening, email {supportLink}.</>}
           </p>
         )}
       </>

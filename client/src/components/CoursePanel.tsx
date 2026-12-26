@@ -146,7 +146,7 @@ export function CoursePanel({ courseId, onClose, ...chat }: CoursePanelProps) {
           className="h-full"
           hidden={tab !== "assistant"}
         >
-          <NotebookChat notebookId={courseId} onShowSources={() => select("sources")} onBusyChange={onBusyChange} {...chat} />
+          <NotebookChat key={courseId} notebookId={courseId} onShowSources={() => select("sources")} onBusyChange={onBusyChange} {...chat} />
         </div>
         <div
           id={`${ids}-sources-panel`}

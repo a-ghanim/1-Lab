@@ -15,6 +15,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { Refused, refused } from "@/lib/queryClient";
+import { dismissRefusal, refusalToast } from "@/lib/refusal-toast";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,25 +57,47 @@ import type { Course, Folder as FolderType } from "@shared/schema";
 type StatusFilter = "all" | "active" | "archived";
 type SortOption = "recent" | "oldest" | "alphabetical";
 
+// A topic typed on the landing page starts writing as soon as the dashboard opens. One kept because a refusal's
+// button took the person away is only put back in the box.
+const TOPIC_KEY = "1lab:pending-topic";
+const TOPIC_WAITS_KEY = "1lab:pending-topic-waits";
+const COURSE_FAILED = "Couldn't write this course. Try again.";
+
+function takeTopic() {
+  try {
+    const topic = sessionStorage.getItem(TOPIC_KEY) ?? "";
+    const waits = sessionStorage.getItem(TOPIC_WAITS_KEY) === topic;
+    sessionStorage.removeItem(TOPIC_KEY);
+    sessionStorage.removeItem(TOPIC_WAITS_KEY);
+    return { topic, start: !!topic && !waits };
+  } catch {
+    return { topic: "", start: false };
+  }
+}
+
+function keepTopic(topic: string) {
+  if (!topic.trim()) return;
+  try {
+    sessionStorage.setItem(TOPIC_KEY, topic);
+    sessionStorage.setItem(TOPIC_WAITS_KEY, topic);
+  } catch {
+    // Storage blocked: the topic has to be typed again.
+  }
+}
+
 export default function Dashboard() {
   const { user } = useAuth();
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  // A topic typed on the landing page starts writing as soon as the dashboard opens
-  const [pendingTopic] = useState(() => {
-    try {
-      const topic = sessionStorage.getItem("1lab:pending-topic");
-      sessionStorage.removeItem("1lab:pending-topic");
-      return topic ?? "";
-    } catch {
-      return "";
-    }
-  });
-  const [prompt, setPrompt] = useState(pendingTopic);
+  const [pendingTopic] = useState(takeTopic);
+  const [prompt, setPrompt] = useState(pendingTopic.topic);
+  // Read by a refusal's button, which can be pressed after more typing.
+  const promptRef = useRef(prompt);
+  promptRef.current = prompt;
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationStep, setGenerationStep] = useState("");
-  const [showGenerator, setShowGenerator] = useState(pendingTopic !== "");
+  const [showGenerator, setShowGenerator] = useState(pendingTopic.topic !== "");
   const [courseToDelete, setCourseToDelete] = useState<Course | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -254,15 +278,12 @@ export default function Dashboard() {
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({ prompt }),
-      });
+      }).catch(() => null);
       
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to generate course");
-      }
+      if (!response?.ok) throw await refused(response, COURSE_FAILED);
       
       const reader = response.body?.getReader();
-      if (!reader) throw new Error("No response stream");
+      if (!reader) throw new Refused(COURSE_FAILED);
       
       const decoder = new TextDecoder();
       let buffer = "";
@@ -288,6 +309,7 @@ export default function Dashboard() {
             if (event.type === "progress") {
               setGenerationStep(event.message);
             } else if (event.type === "course_created" && event.course?.id) {
+              dismissRefusal();
               queryClient.invalidateQueries({ queryKey: ["/api/courses"] });
               setPrompt("");
               setShowGenerator(false);
@@ -295,16 +317,14 @@ export default function Dashboard() {
               navigate(`/courses/${event.course.id}?streaming=true`);
               return;
             } else if (event.type === "error") {
-              throw new Error(event.message);
+              // A day's limit is written for the reader. Anything else here is a fault's own words.
+              throw new Refused(event.limit === true ? event.message : COURSE_FAILED, event);
             }
           }
         }
       }
-    } catch (error: any) {
-      toast({ 
-        description: error.message || "Failed to generate course", 
-        variant: "destructive" 
-      });
+    } catch (error) {
+      refusalToast(error instanceof Refused ? error : { message: COURSE_FAILED }, () => keepTopic(promptRef.current));
       setIsGenerating(false);
       setGenerationStep("");
     }
@@ -312,7 +332,7 @@ export default function Dashboard() {
 
   const startedPending = useRef(false);
   useEffect(() => {
-    if (!pendingTopic || startedPending.current) return;
+    if (!pendingTopic.start || startedPending.current) return;
     startedPending.current = true;
     generateCourse();
   }, []);
@@ -378,7 +398,7 @@ export default function Dashboard() {
                         onChange={(e) => setPrompt(e.target.value)}
                         onKeyDown={(e) => e.key === "Enter" && !isGenerating && generateCourse()}
                         placeholder="e.g., Quantum computing fundamentals, History of jazz..."
-                        className="flex-1 h-10 px-3 text-sm bg-background border border-border focus:outline-none focus:ring-1 focus:ring-foreground/20"
+                        className="h-10 sm:flex-1 px-3 text-sm bg-background border border-border focus:outline-none focus:ring-1 focus:ring-foreground/20"
                         disabled={isGenerating}
                         autoFocus
                         data-testid="input-course-prompt"

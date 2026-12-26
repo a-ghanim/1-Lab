@@ -1,6 +1,6 @@
 name: CI / Deploy
 
-# Pull requests: type-check and build.
+# Pull requests: type-check, test and build.
 # Push to main (every merge): the same checks, then `npm run deploy` (cf deploy), which ships
 # the Worker (1-lab-api) to Cloudflare. The Pages project (1-lab) only forwards to it.
 
@@ -24,11 +24,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - name: Type-check client and server
         run: npm run check
+      - name: Test
+        run: npm test
       - name: Build
         run: npm run build
 
@@ -55,7 +57,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.token.outputs.present
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
         if: steps.token.outputs.present

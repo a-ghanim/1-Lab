@@ -8,6 +8,7 @@
     "dev": "cf dev",
     "build": "APP_ORIGIN=https://1-lab.pages.dev cf build",
     "check": "tsc && tsc -p server",
+    "test": "node --test server/*.test.ts",
     "db:generate": "drizzle-kit generate",
     "deploy": "APP_ORIGIN=https://1-lab.pages.dev cf deploy"
   },
