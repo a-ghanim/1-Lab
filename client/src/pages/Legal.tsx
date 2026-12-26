@@ -53,12 +53,17 @@ export function Privacy() {
         </li>
         <li>
           <strong>A sign-in cookie</strong> that keeps you signed in for up to 30 days. 1Lab sets no advertising or tracking
-          cookies and runs no analytics.
+          cookies and adds no analytics script to its pages.
         </li>
         <li>
           <strong>Counts of use per day</strong>, to keep the free service within its limits. If you sign in, they are kept
-          under a code made from the ID Google gives 1Lab; for guests, under your network address (for an IPv6 address, only
-          its first half). They are deleted the next day.
+          under a code made from the ID Google gives 1Lab; for guests, under your network address, or only the first half of it
+          if it is the newer, longer kind (IPv6). They are deleted the next day.
+        </li>
+        <li>
+          <strong>Request logs:</strong> Cloudflare, which hosts 1Lab, keeps logs of requests, with their network addresses,
+          for about a week. The person who runs 1Lab can see how many requests came from each network address, with its city
+          and internet provider, and keeps those counts for 90 days.
         </li>
         <li>
           <strong>If you subscribe to Pro:</strong> the state of your subscription (whether it is active, when it renews or ends)
@@ -95,15 +100,20 @@ export function Privacy() {
       <p>
         In Settings you can download everything in your account as one file, sign out of every device, and delete your
         account. Deleting removes your account and everything in it from the database straight away, and cancels a Pro
-        subscription first. One thing stays: the count of what you used today, so that signing in again does not reset the
-        day's allowance. It is kept without your name or email, under a code made from the ID Google gives 1Lab or, for
-        what you used as a guest, under your network address. It is deleted the next day. Paddle keeps its own payment
+        subscription first. One thing stays in the database: the count of what you used today, so that signing in again does
+        not reset the day's allowance. It is kept without your name or email, under a code made from the ID Google gives
+        1Lab or, for what you used as a guest, under the same network address. It is deleted the next day. The request logs
+        and the counts by network address described above are kept for the times given there. Paddle keeps its own payment
         records, as the law requires.
       </p>
 
       <h2>Contact</h2>
       <p>
-        Questions or requests go to <a href="mailto:1lab-support@googlegroups.com">1lab-support@googlegroups.com</a>.
+        Questions or requests go to{" "}
+        <a href="mailto:1lab-support@googlegroups.com" className="whitespace-nowrap">
+          1lab-support@googlegroups.com
+        </a>
+        .
       </p>
     </Page>
   );
@@ -162,7 +172,10 @@ export function Terms() {
       <h2>Changes and contact</h2>
       <p>
         If these terms change, the date above changes with them. Questions go to{" "}
-        <a href="mailto:1lab-support@googlegroups.com">1lab-support@googlegroups.com</a>.
+        <a href="mailto:1lab-support@googlegroups.com" className="whitespace-nowrap">
+          1lab-support@googlegroups.com
+        </a>
+        .
       </p>
     </Page>
   );
@@ -189,8 +202,11 @@ export function Refunds() {
           your order.
         </li>
         <li>
-          Or write to <a href="mailto:1lab-support@googlegroups.com">1lab-support@googlegroups.com</a> with the email you paid
-          with, and we'll pass it on.
+          Or write to{" "}
+          <a href="mailto:1lab-support@googlegroups.com" className="whitespace-nowrap">
+            1lab-support@googlegroups.com
+          </a>{" "}
+          with the email you paid with, and we'll pass it on.
         </li>
       </ul>
 
@@ -210,7 +226,7 @@ export function Pricing() {
       <h2>Free</h2>
       <ul>
         <li>$0</li>
-        <li>Up to 3 courses a day. Free accounts also share a daily limit</li>
+        <li>Up to 3 courses a day. All free accounts share a daily total, so on a busy day it can run out sooner</li>
         <li>Sign in with Google. As a guest, without signing in, you can write 1 course a day</li>
       </ul>
 

@@ -21,7 +21,8 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   const id = `settings-${title.toLowerCase().replace(/\s+/g, "-")}`;
   return (
     <section aria-labelledby={id}>
-      <h2 id={id} className="text-base font-semibold">
+      {/* Focusable so a link to a group can land on it. */}
+      <h2 id={id} tabIndex={-1} className="text-base font-semibold outline-none">
         {title}
       </h2>
       <div className="mt-2 divide-y divide-border border-y border-border">{children}</div>
