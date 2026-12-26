@@ -237,6 +237,10 @@ export default function CourseView() {
       opener?.focus();
     };
   }, [showMobileChat]);
+  // On a phone a waiting limit message would lie over the assistant's box and its Send button.
+  useEffect(() => {
+    if (showMobileChat) dismissRefusal();
+  }, [showMobileChat]);
   const [showCustomQuizForm, setShowCustomQuizForm] = useState(false);
   const [showNotesPanel, setShowNotesPanel] = useState(false);
   const moduleStartTime = useRef<number>(Date.now());
