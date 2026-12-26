@@ -1,5 +1,6 @@
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "wouter";
 import ReactMarkdown from "react-markdown";
 import { ArrowDown, ArrowUp, ArrowUpRight, Check, Copy, RotateCcw, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,12 @@ export interface ChatMessage {
 
 /** The server ends an answer that was stopped part-way with this line. */
 const STOPPED_MARK = "\n\n[stopped]";
+
+/**
+ * What is in each course's question box. Closing the panel unmounts the chat, so it is held here: for this visit
+ * only, until it is sent or the person clears it.
+ */
+const drafts = new Map<string, string>();
 
 /**
  * The question being answered now, or the last one that stopped or failed.
@@ -92,7 +99,12 @@ export function NotebookChat({
 }: NotebookChatProps) {
   const queryClient = useQueryClient();
   const inputId = useId();
-  const [input, setInput] = useState("");
+  const [input, setDraft] = useState(() => drafts.get(notebookId) ?? "");
+  const setInput = (value: string) => {
+    if (value) drafts.set(notebookId, value);
+    else drafts.delete(notebookId);
+    setDraft(value);
+  };
   const [pending, setPending] = useState<Pending | null>(null);
   const [status, setStatus] = useState("");
   const [atBottom, setAtBottom] = useState(true);
@@ -127,6 +139,7 @@ export function NotebookChat({
     setStatus("Writing an answer…");
     setAtBottom(true);
     let text = "";
+    let accepted = false;
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -139,6 +152,9 @@ export function NotebookChat({
         const body = await res.json().catch(() => ({}));
         throw Object.assign(new Error(body.error || "The answer could not be written."), { status: res.status });
       }
+      // The server has it now (it saves the question first), so the box lets go of its copy.
+      accepted = true;
+      if (drafts.get(notebookId) === question) setInput("");
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
@@ -168,6 +184,11 @@ export function NotebookChat({
       setStatus("Answer ready.");
     } catch (error: any) {
       await refresh();
+      // Turned away before the server kept it: the question goes back in the box, unless something else is there.
+      const saved = (queryClient.getQueryData<ChatMessage[]>(chatKey(notebookId)) ?? []).slice(base);
+      if (!accepted && !retry && !drafts.has(notebookId) && !saved.some((m) => m.role === "user" && m.content === question)) {
+        setInput(question);
+      }
       if (controller.signal.aborted) {
         // The server saves a stopped answer a moment after the connection closes; wait for it,
         // so the next question can't push it out of the thread.
@@ -326,7 +347,13 @@ export function NotebookChat({
                 {pending.state === "error" && !answerSaved && (
                   <>
                     {pending.text && <Answer text={pending.text} note="Unfinished" />}
-                    <Notice text={pending.error} title="Couldn't answer." alert>
+                    {/* Read out by the status line above, so this is not a second alert. */}
+                    <Notice text={pending.error} title="Couldn't answer.">
+                      {pending.error.includes("Settings") && (
+                        <Button asChild variant="outline" size="sm" className="h-8 px-2.5">
+                          <Link href="/settings">Settings</Link>
+                        </Button>
+                      )}
                       {pending.canRetry && (
                         <Button
                           variant="outline"
@@ -447,19 +474,9 @@ function Question({ text, latest }: { text: string; latest?: boolean }) {
   );
 }
 
-function Notice({
-  text,
-  title,
-  alert,
-  children,
-}: {
-  text: string;
-  title?: string;
-  alert?: boolean;
-  children?: React.ReactNode;
-}) {
+function Notice({ text, title, children }: { text: string; title?: string; children?: React.ReactNode }) {
   return (
-    <div className="space-y-2.5 border border-border px-3 py-2.5 text-sm" role={alert ? "alert" : undefined}>
+    <div className="space-y-2.5 border border-border px-3 py-2.5 text-sm">
       <p>
         {title && <span className="font-medium">{title} </span>}
         <span className="text-muted-foreground">{text}</span>
