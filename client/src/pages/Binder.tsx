@@ -233,7 +233,11 @@ export default function Binder() {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    const previous = document.title;
     document.title = "Field Archive — 1Lab";
+    return () => {
+      document.title = previous;
+    };
   }, []);
 
   useEffect(() => {

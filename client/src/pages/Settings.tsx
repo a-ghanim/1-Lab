@@ -392,7 +392,11 @@ export default function Settings() {
   const daysLeft = expires ? Math.max(0, Math.ceil((expires.getTime() - Date.now()) / 86400000)) : null;
 
   useEffect(() => {
+    const previous = document.title;
     document.title = "Settings · 1Lab";
+    return () => {
+      document.title = previous;
+    };
   }, []);
 
   // The header menu's guest "Sign out…" comes here with ?leave=1 to show the warning first. Then the
