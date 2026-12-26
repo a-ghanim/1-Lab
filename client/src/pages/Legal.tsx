@@ -6,7 +6,11 @@ const UPDATED = "18 December 2026";
 
 function Page({ title, updated = UPDATED, children }: { title: string; updated?: string; children: ReactNode }) {
   useEffect(() => {
+    const previous = document.title;
     document.title = `${title} · 1Lab`;
+    return () => {
+      document.title = previous;
+    };
   }, [title]);
   return (
     <div className="min-h-screen bg-background">
@@ -32,7 +36,7 @@ function Page({ title, updated = UPDATED, children }: { title: string; updated?:
 
 export function Privacy() {
   return (
-    <Page title="Privacy" updated="25 December 2026">
+    <Page title="Privacy" updated="26 December 2026">
       <p>
         1Lab writes courses on topics you choose. This page says what it keeps about you, why, and how to get it or delete it.
       </p>
@@ -53,8 +57,8 @@ export function Privacy() {
         </li>
         <li>
           <strong>Counts of use per day</strong>, to keep the free service within its limits. If you sign in, they are kept
-          under a code made from the ID Google gives 1Lab; for guests, under your network address itself. They are deleted
-          the next day.
+          under a code made from the ID Google gives 1Lab; for guests, under your network address (for an IPv6 address, only
+          its first half). They are deleted the next day.
         </li>
         <li>
           <strong>If you subscribe to Pro:</strong> the state of your subscription (whether it is active, when it renews or ends)
@@ -99,7 +103,7 @@ export function Privacy() {
 
       <h2>Contact</h2>
       <p>
-        Questions or requests: use the support address shown when you sign in with Google.
+        Questions or requests go to <a href="mailto:1lab-support@googlegroups.com">1lab-support@googlegroups.com</a>.
       </p>
     </Page>
   );
@@ -107,8 +111,8 @@ export function Privacy() {
 
 export function Terms() {
   return (
-    <Page title="Terms">
-      <p>By using 1Lab you agree to these terms.</p>
+    <Page title="Terms" updated="26 December 2026">
+      <p>1Lab is run by Abdou Ghanim. By using 1Lab you agree to these terms.</p>
 
       <h2>What 1Lab is</h2>
       <p>
@@ -202,11 +206,11 @@ export function Refunds() {
 
 export function Pricing() {
   return (
-    <Page title="Pricing">
+    <Page title="Pricing" updated="26 December 2026">
       <h2>Free</h2>
       <ul>
         <li>$0</li>
-        <li>Up to 3 courses a day</li>
+        <li>Up to 3 courses a day. Free accounts also share a daily limit</li>
         <li>Sign in with Google. As a guest, without signing in, you can write 1 course a day</li>
       </ul>
 
