@@ -3,8 +3,8 @@ import { useRoute, useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
-import { whyNot } from "@/lib/queryClient";
-import { refusalToast } from "@/lib/refusal-toast";
+import { refused, type Refused } from "@/lib/queryClient";
+import { dismissRefusal, refusalToast } from "@/lib/refusal-toast";
 import { Layout } from "@/components/Layout";
 import { FocusTimer } from "@/components/FocusTimer";
 import { CoursePanel } from "@/components/CoursePanel";
@@ -291,17 +291,18 @@ export default function CourseView() {
         credentials: "include",
       }).catch(() => null);
       if (!res?.ok) {
-        const error = new Error(await whyNot(res, "Couldn't rewrite this module. Try again."));
-        throw Object.assign(error, { onThePage: res?.status === 500, limit: res?.status === 429 });
+        const error = await refused(res, "Couldn't rewrite this module. Try again.");
+        throw Object.assign(error, { onThePage: res?.status === 500 });
       }
       return res.json();
     },
-    onError: (error: Error & { onThePage?: boolean; limit?: boolean }) => {
+    onError: (error: Refused & { onThePage?: boolean }) => {
       // A rewrite that failed while it was being written is saved on the module, and the page says so there.
       queryClient.invalidateQueries({ queryKey: ["/api/courses", courseId, "modules"] });
-      if (!error.onThePage) refusalToast(error.message, !!error.limit);
+      if (!error.onThePage) refusalToast(error);
     },
     onSuccess: () => {
+      dismissRefusal();
       queryClient.invalidateQueries({ queryKey: ["/api/courses", courseId, "modules"] });
       queryClient.invalidateQueries({ queryKey: ["/api/modules", currentModule?.id, "quizzes"] });
       queryClient.invalidateQueries({ queryKey: ["/api/modules", currentModule?.id, "resources"] });
@@ -344,14 +345,12 @@ export default function CourseView() {
   const retryCourse = useMutation({
     mutationFn: async () => {
       const res = await fetch(`/api/courses/${courseId}/retry`, { method: "POST", credentials: "include" }).catch(() => null);
-      if (!res?.ok) {
-        const error = new Error(await whyNot(res, "Couldn't write this course. Try again."));
-        throw Object.assign(error, { limit: res?.status === 429 });
-      }
+      if (!res?.ok) throw await refused(res, "Couldn't write this course. Try again.");
       return res.json();
     },
-    onError: (error: Error & { limit?: boolean }) => refusalToast(error.message, !!error.limit),
+    onError: (error: Refused) => refusalToast(error),
     onSuccess: () => {
+      dismissRefusal();
       queryClient.invalidateQueries({ queryKey: ["/api/courses", courseId] });
     },
   });

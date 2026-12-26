@@ -1,4 +1,5 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
+import type { RefusalAction } from "@shared/refusals";
 
 async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
@@ -7,14 +8,27 @@ async function throwIfResNotOk(res: Response) {
   }
 }
 
+/** A request the server turned away: its sentence, whether it is a day's limit, and what the person can do about it. */
+export class Refused extends Error {
+  readonly limit: boolean;
+  readonly action?: RefusalAction;
+
+  constructor(message: string, from?: { limit?: unknown; action?: RefusalAction } | null) {
+    super(message);
+    this.limit = from?.limit === true;
+    this.action = from?.action;
+  }
+}
+
 /**
  * Why a request was turned away, in words for the person: the server's own sentence when it chose one (a day's limit,
  * a record that is gone), otherwise the fallback. A lost connection (no response) and a server fault get the fallback,
  * because what they carry was not written for people.
  */
-export async function whyNot(res: Response | null, fallback: string): Promise<string> {
-  if (!res || res.status >= 500) return fallback;
-  return (await res.json().catch(() => null))?.error || fallback;
+export async function refused(res: Response | null, fallback: string): Promise<Refused> {
+  if (!res || res.status >= 500) return new Refused(fallback);
+  const body = await res.json().catch(() => null);
+  return new Refused(body?.error || fallback, body);
 }
 
 export async function apiRequest(

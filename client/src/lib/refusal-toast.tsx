@@ -1,21 +1,62 @@
-import { Link } from "wouter";
+import { useEffect } from "react";
+import { Link, useLocation } from "wouter";
 import { ToastAction } from "@/components/ui/toast";
+import { signInWithGoogle } from "@/hooks/use-auth";
 import { toast } from "@/hooks/use-toast";
+import type { RefusalAction } from "@shared/refusals";
+
+/** The Plan part of Settings, which is brought into view when the address ends like this. */
+export const PLAN_LINK = "/settings#settings-plan";
+
+let closeWaiting: (() => void) | undefined;
+
+/** Closes the limit refusal that is waiting, if there is one: for when it has stopped being true. */
+export function dismissRefusal() {
+  closeWaiting?.();
+  closeWaiting = undefined;
+}
+
+/** A refusal sends people to Plan, so arriving in Settings by any way closes it. */
+export function RefusalWatch() {
+  const [location] = useLocation();
+  useEffect(() => {
+    if (location === "/settings") dismissRefusal();
+  }, [location]);
+  return null;
+}
 
 /**
- * Says why the server turned a request away. A limit comes with what to do next, so it stays until the person
- * closes it, with a way to Settings when the sentence sends them there. Any other reason closes by itself.
+ * Says why the server turned a request away. A day's limit comes with what to do next, so it stays until the person
+ * closes it, with the one thing they can do about it. Any other reason is a failure and closes by itself.
+ * `onLeave` runs before the button takes the person away, to keep what they typed.
  */
-export function refusalToast(description: string, limit: boolean) {
-  toast({
-    description,
-    variant: "destructive",
+export function refusalToast(
+  { message, limit, action }: { message: string; limit?: boolean; action?: RefusalAction },
+  onLeave?: () => void,
+) {
+  const shown = toast({
+    description: message,
+    // A used-up allowance is not a failure, so it is not red.
+    variant: limit ? "default" : "destructive",
     duration: limit ? Infinity : undefined,
     action:
-      limit && description.includes("Settings") ? (
-        <ToastAction altText="Open Settings" asChild>
-          <Link href="/settings">Settings</Link>
+      action === "plan" ? (
+        <ToastAction altText="Open Plan in Settings" asChild>
+          <Link href={PLAN_LINK} onClick={onLeave}>
+            See Plan
+          </Link>
+        </ToastAction>
+      ) : action === "signin" ? (
+        <ToastAction
+          altText="Sign in with Google from the header"
+          onClick={() => {
+            onLeave?.();
+            signInWithGoogle();
+          }}
+        >
+          Sign in
         </ToastAction>
       ) : undefined,
   });
+  if (limit) closeWaiting = shown.dismiss;
 }

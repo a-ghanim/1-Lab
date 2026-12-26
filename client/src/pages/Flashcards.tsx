@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { whyNot } from "@/lib/queryClient";
-import { refusalToast } from "@/lib/refusal-toast";
+import { refused, type Refused } from "@/lib/queryClient";
+import { dismissRefusal, refusalToast } from "@/lib/refusal-toast";
 import { Layout } from "@/components/Layout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -93,14 +93,12 @@ export default function Flashcards() {
         method: "POST",
         credentials: "include",
       }).catch(() => null);
-      if (!res?.ok) {
-        const error = new Error(await whyNot(res, "Couldn't make the flashcards. Try again."));
-        throw Object.assign(error, { limit: res?.status === 429 });
-      }
+      if (!res?.ok) throw await refused(res, "Couldn't make the flashcards. Try again.");
       return res.json();
     },
-    onError: (error: Error & { limit?: boolean }) => refusalToast(error.message, !!error.limit),
+    onError: (error: Refused) => refusalToast(error),
     onSuccess: () => {
+      dismissRefusal();
       queryClient.invalidateQueries({ queryKey: ["/api/flashcards", selectedModule?.id] });
     },
   });
