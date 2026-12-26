@@ -397,6 +397,15 @@ function allowance(kind: "module" | "quick") {
   };
 }
 
+/** Refuses a chat request with no question, before anything is taken from an allowance. */
+function hasQuestion(req: Request, res: Response, next: NextFunction) {
+  const { notebookId, message } = req.body ?? {};
+  if (typeof notebookId !== "string" || !notebookId || typeof message !== "string" || !message.trim()) {
+    return res.status(400).json({ error: "A question is required" });
+  }
+  next();
+}
+
 export async function registerRoutes(app: Express) {
   app.use("/api", ownsBodyRecords);
 
@@ -605,7 +614,8 @@ export async function registerRoutes(app: Express) {
       sendEvent('complete', { courseId: course.id });
     } catch (error: any) {
       if (!(error instanceof LimitReached)) console.error("Streaming course generation error:", error);
-      sendEvent('error', { message: error.message || 'Generation failed' });
+      // The stream has already answered 200, so a day's limit says so here.
+      sendEvent('error', { message: error.message || 'Generation failed', limit: error instanceof LimitReached });
     }
     res.end();
   });
@@ -902,11 +912,10 @@ export async function registerRoutes(app: Express) {
 
   // Answers stream as server-sent events: "text" with everything written so far, then "done"
   // with the saved reply, or "error". The question is saved first, so it is never lost.
-  app.post("/api/chat", isAuthenticated, allowance("quick"), async (req: Request, res: Response) => {
+  app.post("/api/chat", isAuthenticated, hasQuestion, allowance("quick"), async (req: Request, res: Response) => {
     const user = req.user as any;
-    const notebookId = String(req.body.notebookId ?? "");
-    const message = typeof req.body.message === "string" ? req.body.message.trim().slice(0, 4000) : "";
-    if (!notebookId || !message) return res.status(400).json({ error: "A question is required" });
+    const notebookId: string = req.body.notebookId;
+    const message: string = req.body.message.trim().slice(0, 4000);
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
