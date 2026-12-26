@@ -1,0 +1,71 @@
+name: Uptime
+
+# Asks each of the owner's public sites, from GitHub's machines, whether it still answers: the page itself and one
+# answer from its API (which also proves the database object behind it is up). It runs every 15 minutes.
+#
+# How the owner hears about it: a site that fails three tries in a row fails the run, and GitHub emails the person who
+# last changed the schedule below about failed runs (GitHub > Settings > Notifications > Actions).
+#
+# It lives in this repository because scheduled runs are free in a public one. GitHub switches a schedule off after
+# 60 days without a commit to the repository; it sends an email first, and one click turns it back on.
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+    inputs:
+      rehearse:
+        description: "Add an address that cannot answer, to see the failure email arrive"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: uptime
+  cancel-in-progress: true
+
+jobs:
+  ask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Ask each site
+        env:
+          REHEARSE: ${{ inputs.rehearse }}
+        run: |
+          down=""
+          # ask <name> <address> <status it should give> <text its answer should hold>
+          ask() {
+            for try in 1 2 3; do
+              status=$(curl -sS -o body -w '%{http_code}' --max-time 20 "$2" 2>curl.err || true)
+              if [ "$status" = "$3" ] && grep -qF -- "$4" body; then
+                echo "ok    $1"
+                return 0
+              fi
+              [ "$try" = 3 ] || sleep 20
+            done
+            why="answered $status"
+            [ "$status" = "$3" ] && why="answered $status without \"$4\""
+            [ "$status" = "000" ] && why="did not answer ($(head -c 120 curl.err))"
+            echo "::error title=$1 is down::$2 $why, three tries over a minute."
+            down="$down\n- $1: $2 $why"
+            return 0
+          }
+
+          ask "Orchard"            https://orchard-reader.pages.dev/                  200 "<title>Orchard"
+          ask "Orchard API"        https://orchard-reader.pages.dev/api/auth/user     401 "Unauthorized"
+          ask "1 Lab"              https://1-lab.pages.dev/                           200 "<title>1Lab"
+          ask "1 Lab API"          https://1-lab.pages.dev/api/auth/providers         200 "\"guest\""
+          ask "Memory Palace"      https://the-memory-palace.pages.dev/               200 "<title>Memory Palace"
+          ask "Memory Palace API"  https://the-memory-palace.pages.dev/api/auth/me    200 "null"
+          ask "Personal site"      https://abdou-ghanim.pages.dev/                    200 "<title>Abdou Ghanim"
+          if [ "$REHEARSE" = "true" ]; then
+            ask "Rehearsal"        https://rehearsal.invalid/                         200 "nothing"
+          fi
+
+          if [ -n "$down" ]; then
+            printf '## Down\n%b\n' "$down" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "All sites answered." >> "$GITHUB_STEP_SUMMARY"
