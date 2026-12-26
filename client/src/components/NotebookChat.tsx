@@ -311,9 +311,11 @@ export function NotebookChat({
   };
 
   const askAgain = ({ question }: TurnedAway) => {
-    // As Send does: the box lets go of the question, and gets it back if it is turned away again.
     const now = readDraft(notebookId);
-    if (holds(now, question)) setInput(now.slice(question.length).replace(/^\n/, ""));
+    // Edited since it came back: what is in the box is what they mean to ask.
+    if (!holds(now, question)) return submit();
+    // As Send does: the box lets go of the question, and gets it back if it is turned away again.
+    setInput(now.slice(question.length).replace(/^\n/, ""));
     inputRef.current?.focus();
     ask(question);
   };

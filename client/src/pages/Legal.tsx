@@ -62,8 +62,8 @@ export function Privacy() {
         </li>
         <li>
           <strong>Request logs:</strong> Cloudflare, which hosts 1Lab, keeps logs of requests, with their network addresses,
-          for about a week. The person who runs 1Lab can see how many requests came from each network address, with its city
-          and internet provider, and keeps those counts for 90 days.
+          for about a week. The person who runs 1Lab can see how many requests came from each network address, with its city,
+          internet provider and the kind of browser and device used, and keeps the counts for 90 days.
         </li>
         <li>
           <strong>If you subscribe to Pro:</strong> the state of your subscription (whether it is active, when it renews or ends)

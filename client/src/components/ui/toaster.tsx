@@ -10,8 +10,8 @@ import {
 
 export function Toaster() {
   const { toasts } = useToast()
-  // A toast that waits to be closed sits below the 56px header, so it covers neither the header nor, at the foot of
-  // the screen, the assistant's box and Send. It keeps that place while it fades out.
+  // A toast that waits to be closed sits below the 56px header and, from 640px, in the middle: clear of the header,
+  // and of the assistant's panel at the side of a wide course page. It keeps that place while it fades out.
   const open = toasts.filter((t) => t.open !== false)
   const atTop = (open.length ? open : toasts).some((t) => t.duration === Infinity)
 
@@ -37,7 +37,7 @@ export function Toaster() {
           </Toast>
         )
       })}
-      <ToastViewport className={atTop ? "top-14 sm:bottom-auto sm:top-14" : undefined} />
+      <ToastViewport className={atTop ? "top-14 sm:bottom-auto sm:left-1/2 sm:right-auto sm:top-14 sm:-translate-x-1/2" : undefined} />
     </ToastProvider>
   )
 }
