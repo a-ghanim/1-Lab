@@ -398,7 +398,7 @@ export default function Dashboard() {
                         onChange={(e) => setPrompt(e.target.value)}
                         onKeyDown={(e) => e.key === "Enter" && !isGenerating && generateCourse()}
                         placeholder="e.g., Quantum computing fundamentals, History of jazz..."
-                        className="flex-1 h-10 px-3 text-sm bg-background border border-border focus:outline-none focus:ring-1 focus:ring-foreground/20"
+                        className="h-10 sm:flex-1 px-3 text-sm bg-background border border-border focus:outline-none focus:ring-1 focus:ring-foreground/20"
                         disabled={isGenerating}
                         autoFocus
                         data-testid="input-course-prompt"
