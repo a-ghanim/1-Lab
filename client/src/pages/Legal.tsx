@@ -103,7 +103,8 @@ export function Privacy() {
         subscription first. One thing stays in the database: the count of what you used today, so that signing in again does
         not reset the day's allowance. It is kept without your name or email, under a code made from the ID Google gives
         1Lab or, for what you used as a guest, under the same network address. It is deleted the next day. The request logs
-        and the counts by network address described above are kept for the times given there. Paddle keeps its own payment
+        and the counts by network address described above are kept for the times given there. Cloudflare keeps a history
+        of the database, so what is deleted can still be recovered there for up to 30 days. Paddle keeps its own payment
         records, as the law requires.
       </p>
 
