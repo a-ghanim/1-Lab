@@ -3,13 +3,14 @@ import type { Request } from "express";
 import { asc, eq, sql } from "drizzle-orm";
 import { authIdentities, usage, users } from "@shared/schema";
 import { db } from "./db";
-import { billingConfigured } from "./billing";
+import { billingConfigured, wayToPro } from "./billing";
+import { networkKey } from "./network";
 
 /**
  * Daily allowances. Each signed-in person has their own, counted by how they sign in, so deleting
  * the account and signing in again does not start a fresh one.
- * Guests need no account, so they count by network address (people on one network share it), and
- * all guests together draw from one site-wide pool, so opening guest sessions can't run up the bill.
+ * Guests need no account, so they count by network address (people on one network share it; see
+ * networkKey), and all guests together draw from one site-wide pool, so opening guest sessions can't run up the bill.
  * Free accounts together draw from a pool of their own for the calls that cost money, so new
  * accounts can't run it up either. Pro is outside that pool: a paying person is never turned away
  * by what the free accounts used.
@@ -104,16 +105,20 @@ export function spend(req: Request, kind: Allowance) {
   // The plan is read from the database, not the session: the Paddle webhook can change it at any time.
   const pro = !!signedIn && db.select({ plan: users.plan }).from(users).where(sql`${users.id} = ${signedIn}`).get()?.plan === "pro";
 
-  const own = signedIn ? `${kind}:${personKey(signedIn)}` : `${kind}:${req.headers["cf-connecting-ip"] ?? req.ip}`;
+  const own = signedIn ? `${kind}:${personKey(signedIn)}` : `${kind}:${networkKey(String(req.headers["cf-connecting-ip"] ?? req.ip))}`;
   const limit = pro ? (PRO_DAILY[kind] ?? DAILY[kind].account) : signedIn ? DAILY[kind].account : DAILY[kind].guest;
   const scopes = [own];
   // Whether the free accounts' shared allowance for this is gone: a guest is then not told that signing in helps.
   const freeAccountsFull = ALL_FREE_ACCOUNTS[kind] !== undefined && countFor(day, `${kind}:accounts`) >= ALL_FREE_ACCOUNTS[kind];
+  // What a refusal can truthfully offer: only a signed-in free account is told anything about Pro.
+  const toPro = signedIn && !pro && billingConfigured() ? wayToPro(signedIn) : "closed";
 
   if (countFor(day, own) >= limit) {
     let next = `You can ${AGAIN[kind]} ${untilReset(now)}.`;
-    if (kind === "course" && !pro && billingConfigured() && signedIn) {
+    if (kind === "course" && toPro === "open") {
       next = `Pro writes up to ${PRO_DAILY.course} a day: upgrade in Settings, or write more ${untilReset(now)}.`;
+    } else if (kind === "course" && toPro === "paused") {
+      next = `Your Pro is paused: see Plan in Settings to turn it back on, or write more ${untilReset(now)}.`;
     } else if (!signedIn && kind !== "guest" && !freeAccountsFull) {
       next =
         kind === "course" && billingConfigured()
@@ -138,11 +143,12 @@ export function spend(req: Request, kind: Allowance) {
   } else if (!pro && ALL_FREE_ACCOUNTS[kind] !== undefined) {
     // The person may have used nothing: say whose allowance ran out, and that it was not theirs alone.
     if (freeAccountsFull) {
-      throw new LimitReached(
-        billingConfigured()
-          ? `Free accounts together have used ${WHAT[kind]}. Pro isn't part of that limit: upgrade in Settings, or try again ${untilReset(now)}.`
-          : `Free accounts together have used ${WHAT[kind]}. You can try again ${untilReset(now)}.`,
-      );
+      const next = {
+        open: `Pro isn't part of that limit: upgrade in Settings, or try again ${untilReset(now)}.`,
+        paused: `Pro isn't part of that limit, and yours is paused: see Plan in Settings to turn it back on, or try again ${untilReset(now)}.`,
+        closed: `You can try again ${untilReset(now)}.`,
+      }[toPro];
+      throw new LimitReached(`Free accounts together have used ${WHAT[kind]}. ${next}`);
     }
     scopes.push(`${kind}:accounts`);
   }

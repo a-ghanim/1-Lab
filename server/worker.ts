@@ -6,6 +6,7 @@ import { createApp } from "./app";
 import { openDatabase } from "./db";
 import { deleteStaleGuests } from "./auth/guest";
 import { forgetEarlierDays } from "./limits";
+import { networkKey } from "./network";
 
 // The runtime can drop an idle object and build a new one in the same process. The port
 // belongs to the process, so it is bound once here and each new object swaps in its app.
@@ -49,7 +50,7 @@ export class Server extends DurableObject<Env> {
 
 export default {
   async fetch(request: Request, env: Env) {
-    const visitor = request.headers.get("cf-connecting-ip") ?? "local";
+    const visitor = networkKey(request.headers.get("cf-connecting-ip") ?? "local");
     const { success } = await env.FLOOD.limit({ key: visitor });
     if (!success) {
       return Response.json(

@@ -1,5 +1,5 @@
 import express, { type Express, type Request, type Response } from "express";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { users } from "@shared/models/auth";
 import { billingEvents, subscriptions } from "@shared/models/billing";
 import { db } from "../db";
@@ -40,6 +40,21 @@ class PaddleError extends Error {
   ) {
     super(`Paddle ${status} ${code}: ${detail}`);
   }
+}
+
+/**
+ * What stands between a free account and Pro, as checkout sees it: "open" (it can be bought), "paused" (there is a
+ * paused subscription to turn back on, so checkout refuses a second one) or "closed" (there's no email to sell to).
+ */
+export function wayToPro(id: string): "open" | "paused" | "closed" {
+  const paused = db
+    .select({ id: subscriptions.id })
+    .from(subscriptions)
+    .where(and(eq(subscriptions.userId, id), eq(subscriptions.status, "paused")))
+    .get();
+  if (paused) return "paused";
+  const user = db.select({ email: users.email, isGuest: users.isGuest }).from(users).where(eq(users.id, id)).get();
+  return user?.email && !user.isGuest ? "open" : "closed";
 }
 
 /** One call to Paddle's API. PADDLE_API_URL points at a stand-in in local tests only. */
@@ -230,6 +245,7 @@ export function registerBillingRoutes(app: Express) {
     }
     res.json({
       plan: user.plan,
+      toPro: user.plan === PAID_PLAN ? null : wayToPro(user.id),
       // configured without a price means Paddle didn't answer just now, not that Pro is closed.
       configured: billingConfigured(),
       available: !!offer,
@@ -246,15 +262,19 @@ export function registerBillingRoutes(app: Express) {
     if (!billingConfigured()) return res.status(503).json({ error: "Payments aren't open yet." });
     const user = db.select().from(users).where(eq(users.id, userId(req))).get();
     if (!user) return res.status(401).json({ error: "Unauthorized" });
-    if (user.isGuest || !user.email) return res.status(403).json({ error: "Sign in with Google before upgrading." });
+    if (user.isGuest) return res.status(403).json({ error: "Sign in with Google before upgrading." });
+    if (!user.email) return res.status(403).json({ error: "Pro needs an account with an email address." });
     if (user.plan === PAID_PLAN) return res.status(409).json({ error: "You already have Pro." });
     try {
       const customer = await customerFor(user);
       // Paddle's webhook can lag the payment by a few seconds; ask Paddle itself before selling Pro twice.
-      const open = await paddle<unknown[]>(
+      const open = await paddle<{ status: string }[]>(
         "GET",
         `/subscriptions?customer_id=${customer}&status=active,trialing,past_due,paused`,
       );
+      if (open.some((s) => s.status === "paused")) {
+        return res.status(409).json({ error: "Your Pro is paused, so checkout didn't open. Email us to turn it back on." });
+      }
       if (open.length) {
         return res.status(409).json({ error: "You already have Pro. It can take a minute to show here." });
       }
